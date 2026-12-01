@@ -8,8 +8,8 @@ from typing import Any
 from pydantic import BaseModel, Field
 from fastmcp import FastMCP, Client
 import app
-from . import retrieval, storage
-from .security import INJECTION, TOOLS, scrub
+from . import sources, storage
+from .security import TOOLS
 
 class ToolResult(BaseModel):
     ok:bool=True
@@ -35,75 +35,59 @@ def inspect_source(source_id:str)->ToolResult:
 def search_passages(query:str,category:str='all',collection_id:str='',after:float=0,before:float=0,
                     defenses:bool=True,modality:str='multimodal',rerank:bool=True)->ToolResult:
     """Retrieve approved source evidence with passage IDs and saved dates."""
-    try:return ToolResult(data=retrieval.retrieve(query,category,collection_id,after,before,defenses=defenses,modality=modality,rerank=rerank))
-    except ValueError:return ToolResult(ok=False,error='Retrieval failed.',code='RETRIEVAL_ERROR')
+    try:return ToolResult(data=sources.search(query,category,collection_id,after,before,defenses,modality,rerank))
+    except ValueError as ex:
+        # Role 2 errors carry a code such as RERANK_UNAVAILABLE; their messages are written for users.
+        code=getattr(ex,'code','')
+        return ToolResult(ok=False,error=str(ex) if code else 'Retrieval failed.',code=code or 'RETRIEVAL_ERROR')
 
 LIST_LIMIT=30
 READ_LIMIT=5
 PER_SOURCE=8
 # Shared across one read: a single source can show nearly all its quotes, five sources keep PER_SOURCE each.
 EVIDENCE_BUDGET=100
-
-def source_evidence(filters):
-    by_source={}
-    for p in retrieval.passages(**filters):
-        by_source.setdefault(p['source_id'],[]).append({k:v for k,v in p.items() if not k.startswith('_')})
-    return by_source
-
-def summary_item(sid,passage,note,defenses):
-    """A summary is the extraction model's description, not a quote; an unsafe or empty one yields None."""
-    summary=note.get('summary','').strip()
-    if not summary or defenses and INJECTION.search(summary):return None
-    return {**passage,'id':sid+':summary','text':scrub(summary),'kind':'note_summary','timestamp':'','seconds':None,'timestamp_quality':'not_available'}
-
-def note_of(sid):return app.normalise_note(json.loads(app.get_job(sid)['recipe']))
+KIND_ORDER={'spoken':0,'provided_text':0,'visible_text':1}
 
 @knowledge.tool(annotations=READ)
 def list_sources(category:str='all',collection_id:str='',after:float=0,before:float=0,
                  defenses:bool=True,modality:str='multimodal')->ToolResult:
     """List approved saved sources, newest first, each as one citable whole-source summary with its title and category."""
-    by_source=source_evidence({'category':category,'collection_id':collection_id,'after':after,'before':before,'defenses':defenses,'modality':modality})
-    items=[summary_item(sid,evidence[0],note_of(sid),defenses) or evidence[0] for sid,evidence in by_source.items()]
+    items=sources.summaries(category,collection_id,after,before,defenses,modality)
     return ToolResult(data={'passages':items[:LIST_LIMIT],'total_sources':len(items),'truncated':len(items)>LIST_LIMIT})
 
 @knowledge.tool(annotations=READ)
 def read_sources(source_ids:list[str],category:str='all',collection_id:str='',after:float=0,before:float=0,
                  defenses:bool=True,modality:str='multimodal')->ToolResult:
     """Read up to five approved saved sources in full: summary, ingredients, steps and key points, each linked to citable evidence."""
-    wanted=list(dict.fromkeys(str(s)[:64] for s in source_ids))[:READ_LIMIT]
-    by_source=source_evidence({'category':category,'collection_id':collection_id,'after':after,'before':before,'defenses':defenses,'modality':modality})
-    sources=[];passages=[];missing=[]
+    wanted=list(dict.fromkeys(str(s)[:100] for s in source_ids))[:READ_LIMIT]
+    found=[];passages=[];missing=[]
     per=max(PER_SOURCE,EVIDENCE_BUDGET//max(1,len(wanted)))
     for sid in wanted:
-        evidence=by_source.get(sid)
-        if not evidence:missing.append(sid);continue
-        note=note_of(sid);known={p['id'] for p in evidence}
-        safe=lambda text:scrub(text) if not (defenses and INJECTION.search(text)) else ''
-        def items(field,text):
-            out=[]
-            for item in note.get(field,[]):
-                value=safe(text(item))
-                if value:out.append({'text':value,'evidence':[sid+':'+e for e in item.get('evidence_ids',[]) if sid+':'+e in known]})
-            return out
-        amount=lambda i:'' if i.get('quantity','').strip().lower() in ('','not stated') else ' '+i['quantity'].strip()
-        fields={'ingredients':items('ingredients',lambda i:(i.get('name','')+amount(i)).strip()),
-                'steps':items('steps',lambda i:i.get('text','')),'key_points':items('key_points',lambda i:i.get('text',''))}
-        # Evidence linked to structured fields is kept first so the cap drops unlinked passages before linked ones.
+        source=sources.read(sid,category,collection_id,after,before,defenses,modality)
+        if not source:missing.append(sid);continue
+        evidence=source['evidence'];fields={f:source[f] for f in ('ingredients','steps','key_points')}
+        # The cap drops frame descriptions before speech and on-screen text, and never drops evidence linked to structured fields.
+        # A video can have hundreds of mostly visual passages, so time order alone would keep only its opening seconds.
         linked={pid for f in fields.values() for item in f for pid in item['evidence']}
-        kept={p['id'] for p in sorted(evidence,key=lambda p:p['id'] not in linked)[:per]}
+        ranked=[];quoted=set()
+        for p in sorted(evidence,key=lambda p:(p['id'] not in linked,KIND_ORDER.get(p['kind'],2))):
+            text=' '.join(p['text'].casefold().split())
+            if p['id'] not in linked and text in quoted:continue
+            quoted.add(text);ranked.append(p)
+        kept={p['id'] for p in ranked[:per]}
         chosen=[p for p in evidence if p['id'] in kept]
         for f in fields.values():
             for item in f:item['evidence']=[pid for pid in item['evidence'] if pid in kept]
-        summary=summary_item(sid,evidence[0],note,defenses)
-        sources.append({'source_id':sid,'title':evidence[0]['title'],'category':evidence[0]['category'],
-                        'summary_id':summary['id'] if summary else '',**fields,'evidence_truncated':len(evidence)>per})
+        summary=source['summary']
+        found.append({'source_id':sid,'title':source['title'],'category':source['category'],
+                      'summary_id':summary['id'] if summary else '',**fields,'evidence_truncated':len(ranked)>per})
         passages.extend(([summary] if summary else [])+chosen)
-    return ToolResult(data={'sources':sources,'passages':passages,'missing':missing})
+    return ToolResult(data={'sources':found,'passages':passages,'missing':missing})
 
 @knowledge.tool(annotations=READ)
 def get_passage(passage_id:str)->ToolResult:
     """Read one evidence passage by stable identifier."""
-    result=retrieval.get_passage(passage_id)
+    result=sources.passage(passage_id)
     return ToolResult(data={'passage':result}) if result else ToolResult(ok=False,error='Passage not found.',code='NOT_FOUND')
 
 @validation.tool(annotations=READ)
@@ -139,6 +123,11 @@ def publish_note(run_id:str,payload:dict[str,Any],approval_hash:str)->ToolResult
 SERVERS={'media':media,'knowledge':knowledge,'validation':validation,'actions':actions}
 TOOLS_MAP={'search_passages':'knowledge','list_sources':'knowledge','read_sources':'knowledge','get_passage':'knowledge','verify_claims':'validation','publish_note':'actions'}
 
+class ToolError(ValueError):
+    """A tool answered with an error; budget and permission refusals stay plain ValueErrors."""
+    def __init__(self,message,code):
+        super().__init__(message);self.code=code
+
 def result_summary(data):
     """Identifiers and counts only; evidence text stays out of traces."""
     if isinstance(data.get('passages'),list):return {'passage_ids':[p.get('id') for p in data['passages']]}
@@ -164,7 +153,7 @@ async def call_tool(name,args,budget,agent):
         if not structured.get('ok'):
             TOOLS.labels(agent,name,'error').inc()
             entry['error']=structured.get('code') or 'TOOL_ERROR'
-            raise ValueError(structured.get('error','Tool failed.'))
+            raise ToolError(structured.get('error','Tool failed.'),entry['error'])
         TOOLS.labels(agent,name,'ok').inc()
         entry['ok']=True;entry['result']=result_summary(structured['data'])
         return structured['data']

@@ -14,7 +14,7 @@ import time
 import uuid
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from capstone import storage,vector_store
+from capstone import local_state,storage,vector_store
 from capstone.graph import context,run_events,close_graph
 from capstone.models import PROMPT_VERSION
 from capstone.security import scrub
@@ -158,8 +158,10 @@ def main(argv=None):
     if args.skip_ingest and not (run/'data'/'knowledge.sqlite3').exists():raise SystemExit(f'No ingested data in {run}.')
     if not args.skip_ingest and run.exists() and any(run.iterdir()):raise SystemExit(f'Run directory already has data: {run}')
     run.mkdir(parents=True,exist_ok=True)
-    original=(app.DATA,app.DB)
+    # Reels are ingested into the legacy store; notes and lessons stay in the same run folder.
+    original=(app.DATA,app.DB,local_state.DATA,local_state.DB,os.environ.get('SOURCE_BACKEND'))
     app.DATA=run/'data';app.DB=app.DATA/'knowledge.sqlite3'
+    local_state.DATA=app.DATA;local_state.DB=app.DATA/'memory.sqlite3';os.environ['SOURCE_BACKEND']='legacy'
     try:
         app.init();storage.init()
         report=[] if args.skip_ingest else ingest(args,run,gemini_key)
@@ -170,7 +172,9 @@ def main(argv=None):
     finally:
         try:close_graph()
         finally:
-            vector_store.close();app.DATA,app.DB=original
+            vector_store.close();app.DATA,app.DB,local_state.DATA,local_state.DB,backend=original
+            if backend is None:os.environ.pop('SOURCE_BACKEND',None)
+            else:os.environ['SOURCE_BACKEND']=backend
     def mean(values):return round(sum(values)/len(values),4) if values else None
     metrics={CONDITIONS[w]:{'mean_tokens':mean([r['usage']['tokens'] for r in rows]),'mean_cost_usd':mean([r['usage']['cost_usd'] or 0 for r in rows]),
                             'mean_latency_s':mean([r['latency_s'] for r in rows]),'mean_model_calls':mean([r['usage']['model_calls'] for r in rows]),

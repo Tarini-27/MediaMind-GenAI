@@ -12,7 +12,7 @@ import time
 import uuid
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import app
-from capstone import storage,retrieval,vector_store
+from capstone import local_state,storage,retrieval,vector_store
 from capstone.graph import context,run_events,close_graph
 from capstone.models import Models, PROMPT_VERSION
 from capstone.security import Budget, scrub
@@ -24,14 +24,18 @@ def read(path):return [json.loads(line) for line in path.read_text().splitlines(
 @contextmanager
 def isolated_data(directory):
     # Windows cannot delete the temporary directory while the checkpoint or vector database is open.
-    original=(app.DATA,app.DB)
+    # Evaluation fixtures are seeded into the legacy store; notes and lessons go to the same temporary folder.
+    original=(app.DATA,app.DB,local_state.DATA,local_state.DB,os.environ.get('SOURCE_BACKEND'))
     app.DATA=Path(directory);app.DB=app.DATA/'knowledge.sqlite3'
+    local_state.DATA=app.DATA;local_state.DB=app.DATA/'memory.sqlite3';os.environ['SOURCE_BACKEND']='legacy'
     try:yield
     finally:
         try:close_graph()
         finally:
             vector_store.close()
-            app.DATA,app.DB=original
+            app.DATA,app.DB,local_state.DATA,local_state.DB,backend=original
+            if backend is None:os.environ.pop('SOURCE_BACKEND',None)
+            else:os.environ['SOURCE_BACKEND']=backend
 
 def seed(cases):
     mapping={}

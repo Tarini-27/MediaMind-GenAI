@@ -519,7 +519,7 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(len(prompts),2)
         self.assertNotIn('"claims"',prompts[0]);self.assertIn('empty observations do not mean nothing is saved',prompts[0])
         self.assertIn('"claims"',prompts[1])
-        self.assertEqual([graph.TOOL_CHOICE in p for p in prompts],[True,True])
+        self.assertEqual([graph.tool_choice() in p for p in prompts],[True,True])
         self.assertEqual([graph.PLANNING in p for p in prompts],[False,True])
         self.assertEqual(len(events[-1]['answer']['claims']),1)
 

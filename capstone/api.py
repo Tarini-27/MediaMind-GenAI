@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, FileResponse, StreamingResponse, Res
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from starlette.concurrency import run_in_threadpool
 import app as legacy
-from . import storage
+from . import local_state, storage
 from .graph import run_events, context, get_graph, close_graph
 from .security import REQUESTS, LATENCY, scrub
 
@@ -92,7 +92,7 @@ def notebook():return {'notes':storage.notebook()}
 
 @api.post('/api/notebook/delete')
 def delete_note(d:dict):
-    with legacy.conn() as c:c.execute('DELETE FROM notebooks WHERE id=?',(str(d.get('id','')),))
+    with local_state.conn() as c:c.execute('DELETE FROM notebooks WHERE id=?',(str(d.get('id','')),))
     return {'deleted':True}
 
 @api.post('/api/chat/delete')

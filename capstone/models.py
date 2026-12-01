@@ -7,7 +7,7 @@ import urllib.error
 import app
 from .security import scrub
 
-PROMPT_VERSION='gather-agents-v18'
+PROMPT_VERSION='gather-agents-v20'
 
 class Models:
     def __init__(self,key='',model='',provider='gemini',budget=None):

@@ -1,0 +1,20 @@
+{
+  "version": "role2-context-grounded-v4",
+  "media_model": "google/gemini-3.1-flash-lite",
+  "source_document_model": "openai/gpt-4.1-mini",
+  "embedding_model": "openai/text-embedding-3-small",
+  "frame_fps": 1.0,
+  "scene_change_threshold": 0.18,
+  "retrieval_mode": "hybrid",
+  "retrieval_backend": "context",
+  "retrieval_embedding_model": "openai/text-embedding-3-small",
+  "rerank_provider": "openrouter",
+  "rerank_model": "openai/gpt-4.1-mini",
+  "rerank": true,
+  "visual_request_workers": 4,
+  "retrieval_improvements": true,
+  "strict_answerability": true,
+  "query_decomposition": true,
+  "query_planner_model": "local",
+  "hierarchical_evidence": true
+}
