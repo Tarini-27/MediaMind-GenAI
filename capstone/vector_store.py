@@ -43,6 +43,14 @@ def rank(query_vector,docs):
     return sorted((i for i,p in enumerate(docs) if p['source_id'] in source_scores),key=lambda i:source_scores[docs[i]['source_id']],reverse=True)
 
 
+def close():
+    """Release the local vector database so its folder can be deleted (Windows locks open files)."""
+    global _client,_path
+    with _lock:
+        if _client is not None:_client.close()
+        _client=None;_path=None
+
+
 def client_unlocked():
     # Initialisation occurs before entering mutation locks.
     return _client

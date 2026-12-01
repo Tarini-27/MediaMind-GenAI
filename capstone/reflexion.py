@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import app
-from . import storage
+from . import local_state, storage
 from .models import Models
 from .security import Budget
 
@@ -29,7 +29,7 @@ def main():
         model=Models(os.environ.get('OPENROUTER_API_KEY',''),args.model,'openrouter',Budget())
         print(reflect(json.loads(args.record.read_text()),model))
     elif args.operation=='list':
-        with app.conn() as c:print(json.dumps([dict(r) for r in c.execute('SELECT * FROM lessons ORDER BY created')],indent=2))
+        with local_state.conn() as c:print(json.dumps([dict(r) for r in c.execute('SELECT * FROM lessons ORDER BY created')],indent=2))
     elif args.operation=='review':storage.review_lesson(args.id,args.decision=='approve',args.reason);print('Review recorded.')
     else:print(storage.freeze())
 

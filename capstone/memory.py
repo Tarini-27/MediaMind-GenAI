@@ -4,7 +4,7 @@ import json
 import threading
 from langgraph.store.memory import InMemoryStore
 from langgraph.store.base import PutOp
-import app
+from . import local_state as app
 
 class PersistentStore(InMemoryStore):
     def __init__(self):
