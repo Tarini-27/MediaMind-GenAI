@@ -89,9 +89,9 @@ def create_servers(lib=None):
             SourceHeader.model_validate({k:r[k] for k in SourceHeader.model_fields}) for r in rows]))
     @servers['knowledge'].tool(annotations=READ)
     @structured_errors
-    def read_source(source_id:str,defenses:bool=True)->Result[WholeSource]:
+    def read_source(source_id:str,defenses:bool=True,compact:bool=False)->Result[WholeSource]:
         """Read a whole source, grounded items and original time-ordered passages."""
-        return Result[WholeSource](data=WholeSource.model_validate(lib.read_source(source_id,defenses)))
+        return Result[WholeSource](data=WholeSource.model_validate(lib.read_source(source_id,defenses,compact=compact)))
     @servers['media'].tool(annotations=READ)
     @structured_errors
     def inspect_source(source_id:str)->Result[SourceData]:

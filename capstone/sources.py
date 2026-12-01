@@ -87,11 +87,12 @@ def read(source_id,category='all',collection_id='',after=0,before=0,defenses=Tru
                 'summary':summary_item(evidence[0],note.get('summary',''),defenses),
                 'ingredients':items('ingredients',lambda i:(i.get('name','')+amount(i)).strip()),
                 'steps':items('steps',lambda i:i.get('text','')),'key_points':items('key_points',lambda i:i.get('text','')),
-                'evidence':evidence}
+                'warnings':[],'evidence':evidence}
     from .role2_handoff import read_source
     from .library_service import Library, LibraryError
     if source_id not in Library().allowed(category,collection_id,after,before):return None
-    try:full=read_source(source_id,defenses)
+    # Compaction merges adjacent equivalent frame captions; linked evidence and passage IDs are kept.
+    try:full=read_source(source_id,defenses,compact=True)
     except LibraryError as ex:
         if ex.code in ('NOT_FOUND','INDEX_INCOMPLETE'):return None
         raise
@@ -105,4 +106,4 @@ def read(source_id,category='all',collection_id='',after=0,before=0,defenses=Tru
             'ingredients':[{'text':(i['name']+amount(i['quantity'])).strip(),'evidence':linked(i)} for i in full['ingredients']],
             'steps':[{'text':i['text'],'evidence':linked(i)} for i in full['steps']],
             'key_points':[{'text':i['text'],'evidence':linked(i)} for i in full['key_points']],
-            'evidence':evidence}
+            'warnings':full.get('warnings',[]),'evidence':evidence}

@@ -7,6 +7,7 @@ class SourceHeader(BaseModel):
     model_config = ConfigDict(extra='forbid')
     source_id: str
     title: str
+    filename: str = ''
     category: str
     saved_at: str
     source_version: str = Field(pattern='^[a-f0-9]{64}$')
@@ -35,6 +36,8 @@ class EvidenceSelection(BaseModel):
 class Extraction(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     is_recipe: bool
+    title: str = Field(min_length=1, max_length=120)
+    title_evidence_ids: list[str] = Field(min_length=1, max_length=30)
     summary: str = Field(max_length=2000)
     summary_evidence_ids: list[str] = Field(max_length=100)
     ingredients: list[Ingredient] = Field(max_length=200)
@@ -47,6 +50,7 @@ class SourcesData(BaseModel):
 
 
 class WholeSource(SourceHeader):
+    warnings: list[str] = Field(default_factory=list)
     ingredients: list[Ingredient] = Field(default_factory=list)
     steps: list[SourcePoint] = Field(default_factory=list)
     key_points: list[SourcePoint] = Field(default_factory=list)

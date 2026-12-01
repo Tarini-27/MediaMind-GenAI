@@ -80,7 +80,7 @@ def read_sources(source_ids:list[str],category:str='all',collection_id:str='',af
             for item in f:item['evidence']=[pid for pid in item['evidence'] if pid in kept]
         summary=source['summary']
         found.append({'source_id':sid,'title':source['title'],'category':source['category'],
-                      'summary_id':summary['id'] if summary else '',**fields,'evidence_truncated':len(ranked)>per})
+                      'summary_id':summary['id'] if summary else '',**fields,'warnings':source['warnings'],'evidence_truncated':len(ranked)>per})
         passages.extend(([summary] if summary else [])+chosen)
     return ToolResult(data={'sources':found,'passages':passages,'missing':missing})
 

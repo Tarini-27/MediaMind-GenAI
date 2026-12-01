@@ -192,7 +192,7 @@ async def upload_content(ident:str,request:Request):
         if target.exists():path.unlink()
         else:path.replace(target)
         with lib.db() as db:
-            if not existing:db.execute('INSERT INTO sources VALUES(?,?,?,?)',(sid,filename,digest.hexdigest(),json.dumps({'media_type':kind,'has_audio':audio,'language':row['language'],'mime':actual_mime,'duration_seconds':duration})))
+            if not existing:db.execute('INSERT INTO sources VALUES(?,?,?,?)',(sid,filename,digest.hexdigest(),json.dumps({'media_type':kind,'has_audio':audio,'language':row['language'],'mime':actual_mime,'duration_seconds':duration,'original_filename':row['filename']})))
             owner=lib.entry(sid,True);ready=bool(owner and owner['status'] in ('ready','local_ready'))
             status='ready' if ready else 'queued'
             db.execute("INSERT INTO workspace_sources(source_id,title,category,saved,status) VALUES(?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET deleted=0,status=CASE WHEN workspace_sources.status IN ('ready','local_ready','processing') THEN workspace_sources.status ELSE 'queued' END",

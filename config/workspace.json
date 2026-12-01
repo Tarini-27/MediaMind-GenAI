@@ -11,6 +11,7 @@
   "rerank_provider": "openrouter",
   "rerank_model": "openai/gpt-4.1-mini",
   "rerank": true,
+  "max_results_per_source": 3,
   "visual_request_workers": 4,
   "retrieval_improvements": true,
   "strict_answerability": true,

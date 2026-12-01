@@ -23,6 +23,6 @@ def list_sources(category='all',collection_id='',after=0,before=0,defenses=True)
     rows=Library().list_sources(category,collection_id,after,before,defenses)
     return {'sources':[SourceHeader.model_validate({k:r[k] for k in SourceHeader.model_fields}).model_dump() for r in rows]}
 
-def read_source(source_id,defenses=True):
+def read_source(source_id,defenses=True,compact=False):
     """Whole-source extraction plus original citation-ready passages."""
-    return Library().read_source(source_id,defenses)
+    return Library().read_source(source_id,defenses,compact=compact)

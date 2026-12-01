@@ -24,7 +24,8 @@ class PipelineTests(unittest.TestCase):
             def generate(client,endpoint,payload):
                 self.assertEqual(endpoint,'responses')
                 if payload['model']=='openai/gpt-4.1-mini':
-                    value={'is_recipe':False,'summary':'A recipe card mentions broccoli.',
+                    value={'is_recipe':False,'title':'Broccoli recipe card','title_evidence_ids':[sid+':f0:visual'],
+                           'summary':'A recipe card mentions broccoli.',
                            'summary_evidence_ids':[sid+':f0:visual'], 'ingredients':[], 'steps':[], 'key_points':[]}
                     return {'status':'completed','output_text':json.dumps(value)}
                 self.assertEqual(payload['model'],'google/gemini-3.1-flash-lite')

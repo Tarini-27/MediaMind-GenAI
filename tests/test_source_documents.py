@@ -31,7 +31,8 @@ def prepared(tmp_path):
 
 
 def model_payload():
-    return {'is_recipe':True,'summary':'A rice and milk recipe.','summary_evidence_ids':['recipe:1','recipe:2'],
+    return {'is_recipe':True,'title':'Rice and milk recipe','title_evidence_ids':['recipe:1','recipe:2'],
+            'summary':'A rice and milk recipe.','summary_evidence_ids':['recipe:1','recipe:2'],
             'ingredients':[{'name':'rice','quantity':'1 cup','evidence_ids':['recipe:1']},
                            {'name':'milk','quantity':'2 cups','evidence_ids':['recipe:2']}],
             'steps':[{'text':'Stir the rice and milk for ten minutes.','evidence_ids':['recipe:3']}],

@@ -24,7 +24,7 @@ HEADERS=[{'source_id':CHICKEN,'title':'Butter garlic chicken','category':'food',
 WHOLE={**HEADERS[0],
        'ingredients':[{'name':'chicken thighs','quantity':'500 g','evidence_ids':['e1']},{'name':'garlic','quantity':'','evidence_ids':['e2']}],
        'steps':[{'text':'Sear the thighs skin side down.','evidence_ids':['e3']}],
-       'key_points':[{'text':'Rest before slicing.','evidence_ids':['e4']}],
+       'key_points':[{'text':'Rest before slicing.','evidence_ids':['e4']}],'warnings':['Garlic is seen but not spoken.'],'warnings':['Garlic is seen but not spoken.'],
        'passages':[passage('e1',CHICKEN,'Take 500 g chicken thighs.'),passage('e2',CHICKEN,'Add garlic.',kind='visible_text'),
                    passage('e3',CHICKEN,'Sear the thighs skin side down.'),passage('e4',CHICKEN,'A sliced thigh on a board.',kind='visual')]}
 
@@ -41,8 +41,9 @@ def role2(monkeypatch):
     monkeypatch.setenv('SOURCE_BACKEND','role2')
     monkeypatch.setattr(library_service,'Library',FakeLibrary)
     monkeypatch.setattr(role2_handoff,'list_sources',lambda category='all',*a,**k:{'sources':[h for h in HEADERS if category in ('all',h['category'])]})
-    def read_source(sid,defenses=True):
+    def read_source(sid,defenses=True,compact=False):
         if sid!=CHICKEN:raise LibraryError('NOT_FOUND','Source not found.')
+        assert compact,'Agent reads should use Role 2 compaction.'
         return WHOLE
     monkeypatch.setattr(role2_handoff,'read_source',read_source)
     monkeypatch.setattr(role2_handoff,'get_passage',lambda pid:next((p for p in WHOLE['passages'] if p['id']==pid),None))
@@ -66,6 +67,8 @@ def test_read_maps_items_to_linked_evidence_and_reports_missing(role2):
     assert [i['text'] for i in source['ingredients']]==['chicken thighs 500 g','garlic']
     assert [i['evidence'] for i in source['ingredients']+source['steps']+source['key_points']]==[['e1'],['e2'],['e3'],['e4']]
     assert [p['id'] for p in data['passages']]==[CHICKEN+':summary','e1','e2','e3','e4']
+    assert source['warnings']==['Garlic is seen but not spoken.']
+    assert source['warnings']==['Garlic is seen but not spoken.']
 
 
 def test_transcript_reads_keep_only_spoken_evidence(role2):
@@ -79,7 +82,7 @@ def test_a_long_video_keeps_its_speech_when_the_read_is_capped(role2,monkeypatch
     frames=[passage(f'v{i}',CHICKEN,f'Frame {i} of the pan.',kind='visual') for i in range(6)]
     speech=[passage('s1',CHICKEN,'Add the chicken.'),passage('t1',CHICKEN,'add the  chicken.',kind='visible_text'),passage('s2',CHICKEN,'Finish with parsley.')]
     whole={**WHOLE,'ingredients':[],'steps':[],'key_points':[{'text':'Frame 5 of the pan.','evidence_ids':['v5']}],'passages':frames+speech}
-    monkeypatch.setattr(role2_handoff,'read_source',lambda sid,defenses=True:whole)
+    monkeypatch.setattr(role2_handoff,'read_source',lambda sid,defenses=True,compact=False:whole)
     monkeypatch.setattr(servers,'PER_SOURCE',3);monkeypatch.setattr(servers,'EVIDENCE_BUDGET',3)
     data=call('read_sources',{'source_ids':[CHICKEN]})
     assert [p['id'] for p in data['passages']]==[CHICKEN+':summary','v5','s1','s2']

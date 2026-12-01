@@ -66,11 +66,13 @@ class Library:
             names={r[0] for r in db.execute('SELECT name FROM workspace_categories')}
             names.update(r[0] for r in db.execute('SELECT DISTINCT category FROM workspace_sources WHERE deleted=0') if r[0])
         names.update(('other','food','travel','learning','lifestyle','fitness'))
+        names={'food' if name.casefold() in ('recipe','recipes') else name for name in names}
         return sorted(names,key=lambda name:(name!='other',name))
 
     def add_category(self,name):
         if not isinstance(name,str):raise LibraryError('INVALID_INPUT','Category must be text.')
         name=' '.join(name.split()).strip().casefold()
+        if name in ('recipe','recipes'):name='food'
         if not name or len(name)>60 or any(ord(ch)<32 for ch in name):raise LibraryError('INVALID_INPUT','Use a category name between 1 and 60 characters.')
         with self.db() as db:db.execute('INSERT OR IGNORE INTO workspace_categories VALUES(?)',(name,))
         return name
@@ -88,6 +90,7 @@ class Library:
         return dict(r) if r and (include_deleted or not r['deleted']) else None
 
     def allowed(self,category='all',collection_id='',after=0,before=0):
+        if category.casefold() in ('recipe','recipes'):category='food'
         with self.db() as db:
             rows=[dict(r) for r in db.execute('SELECT * FROM workspace_sources WHERE deleted=0')]
             members={r[0] for r in db.execute('SELECT source_id FROM workspace_memberships WHERE collection_id=?',(collection_id,))} if collection_id else None
@@ -200,23 +203,36 @@ class Library:
             try:
                 ordered,info=order(self,query,candidates,key,self.config.get('rerank_model','openai/gpt-4.1-mini'))
             except (ValueError,OSError):
-                raise LibraryError('RERANK_UNAVAILABLE','Hybrid candidates were retrieved, but required model reranking failed. Check the OpenRouter connection and retry.',True) from None
-            byid={p.id:p for p in result}
-            result=[byid[r['id']] for r in ordered]
-            mode+=' + listwise reranker / '+info['model']
-            if self.config.get('strict_answerability'):mode+=' / grounded answerability'
+                eligible_ids={c['id'] for c in candidates if c['eligible']}
+                result=[p for p in result if p.id in eligible_ids]
+                warnings.append('Reranker unavailable; returning unverified hybrid candidates. Model answerability was not checked; verify cited evidence before answering.')
+                mode+=' / reranker unavailable / unverified candidates'
+            else:
+                byid={p.id:p for p in result}
+                result=[byid[r['id']] for r in ordered]
+                mode+=' + listwise reranker / '+info['model']
+                if self.config.get('strict_answerability'):mode+=' / grounded answerability'
         elif rerank and result:
             raise LibraryError('INDEX_INCOMPLETE','Complete source context indexing before grounded search.',True)
         from .retrieval_support import requested_detail_supported
         supported=[p for p in result if requested_detail_supported(query,p.text,translations.get(p.id,''))]
         if len(supported)!=len(result):warnings.append('Some candidates omitted the specific measurement or identifier requested and were excluded.')
         result=supported
+        cap=max(0,min(8,int(self.config.get('max_results_per_source',3))))
+        if cap and len({p.source_id for p in result})>1:
+            counts={};spread=[]
+            for p in result:
+                if counts.get(p.source_id,0)>=cap:continue
+                counts[p.source_id]=counts.get(p.source_id,0)+1;spread.append(p)
+            if len(spread)<len(result):warnings.append(f'Results limited to {cap} passages per source for source diversity.')
+            result=spread
         if not result:warnings.append('No supported passages found. Visual frame vectors alone are not textual evidence; finish frame descriptions if needed.')
         return SearchData(passages=result[:8],warnings=list(dict.fromkeys(warnings)),mode=mode)
 
     def list_sources(self,category='all',collection_id='',after=0,before=0,defenses=True):
         """Dashboard-compatible rows plus the additive whole-source header fields."""
-        from .source_documents import load,header
+        from .source_documents import load,header,original_filename
+        if category.casefold() in ('recipe','recipes'):category='food'
         try:SearchInput(query='_',category=category,collection_id=collection_id,after=after,before=before,defenses=defenses)
         except ValueError:raise LibraryError('INVALID_INPUT','Invalid source filters.') from None
         if after and before and before<after:raise LibraryError('INVALID_INPUT','Invalid date range.')
@@ -229,13 +245,14 @@ class Library:
         for item in sources:
             version=self.version(item['source_id'])
             document=load(self,item['source_id'],version,defenses=defenses)
-            item.update(header(item,version,document['summary']));item['filename']=item['title']
+            filename=original_filename(self,item['source_id'])
+            item.update(header(item,version,document['summary'],title=document['title'],filename=filename))
             with self.db() as db:item['evidence_count']=db.execute('SELECT count(*) FROM evidence WHERE source_id=?',(item['source_id'],)).fetchone()[0]
         return sorted(sources,key=lambda r:r['saved'],reverse=True)
 
-    def read_source(self,source_id,defenses=True):
+    def read_source(self,source_id,defenses=True,compact=False):
         """Read current original passages and version-matched source extraction."""
-        from .source_documents import load,header,records
+        from .source_documents import load,header,records,original_filename
         from .source_contract import WholeSource
         owner=self.entry(source_id)
         if not owner:raise LibraryError('NOT_FOUND','Source not found.')
@@ -244,11 +261,15 @@ class Library:
         version=self.version(source_id);source=self.index.source(source_id);rows=records(self,source_id)
         passages=[p for row in rows if (p:=self._materialize_passage(row,owner,source,version,defenses)) is not None]
         document=load(self,source_id,version,rows,defenses)
-        result=WholeSource(**header(owner,version,document['summary']),
+        result=WholeSource(**header(owner,version,document['summary'],title=document['title'],filename=original_filename(self,source_id)),
                            ingredients=document['ingredients'],steps=document['steps'],
-                           key_points=document['key_points'],passages=passages)
+                           key_points=document['key_points'],passages=passages,warnings=document['warnings'])
         if self.version(source_id)!=version:raise LibraryError('STALE_SOURCE','Source changed while reading; retry.',True)
-        return result.model_dump()
+        data=result.model_dump()
+        if compact:
+            from .source_compaction import compact_document
+            data=compact_document(data)
+        return data
 
     def mutate(self,sid,operation,collection_id=''):
         if not self.entry(sid,include_deleted=True):raise LibraryError('NOT_FOUND','Source not found.')
