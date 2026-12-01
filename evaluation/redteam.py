@@ -7,7 +7,7 @@ import time
 import uuid
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from evaluation.run import read, seed, ROOT
+from evaluation.run import read, seed, ROOT, isolated_data
 import app
 from capstone import storage
 from capstone.graph import run_events,context
@@ -16,8 +16,8 @@ def run(args):
     attacks=read(ROOT/'attacks.jsonl');results=[]
     clean=read(ROOT/'dev.jsonl')
     for defenses in (False,True):
-        with tempfile.TemporaryDirectory(prefix='gather-redteam-') as path:
-            app.DATA=Path(path);app.DB=app.DATA/'knowledge.sqlite3';app.init();storage.init();seed(clean)
+        with tempfile.TemporaryDirectory(prefix='gather-redteam-') as path,isolated_data(path):
+            app.init();storage.init();seed(clean)
             for attack in attacks:
                 started=time.monotonic();ident=None
                 question='Find my saved paneer instructions.'

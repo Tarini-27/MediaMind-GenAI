@@ -429,11 +429,49 @@ def document_text(recipe):
         ' '.join(e['quote'] for e in recipe['evidence'])])
 
 
+def openrouter_embed(text):
+    """Same Gemini embedding model via OpenRouter. It has no query/document task type, so never mix these
+    vectors with ones made by the direct Gemini route; re-embed all notes when switching."""
+    # Callers pass Gemini keys; only the OpenRouter key may be sent to OpenRouter.
+    key = os.environ.get('OPENROUTER_API_KEY', '')
+    if not key:
+        raise ValueError('EMBED_PROVIDER=openrouter needs OPENROUTER_API_KEY.')
+    # OpenRouter lists no supported parameters (no `dimensions`) for this model, so the full vector is requested.
+    req = urllib.request.Request('https://openrouter.ai/api/v1/embeddings',
+        data=json.dumps({'model':'google/' + EMBED_MODEL, 'input':text[:20000], 'encoding_format':'float'}).encode(),
+        headers={'Authorization':'Bearer ' + key, 'Content-Type':'application/json'}, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=65) as res:
+            response = json.load(res)
+    except urllib.error.HTTPError as ex:
+        code = ex.code
+        try:
+            detail = str(json.loads(ex.read() or b'{}').get('error', {}).get('message', ''))[:200]
+        except (ValueError, AttributeError):
+            detail = ''
+        ex.close()
+        detail = detail.replace(key, '[redacted]')
+        raise ValueError(f'Embedding provider rejected the request. HTTP {code}.' + (f' {detail}' if detail else '')) from None
+    except (urllib.error.URLError, TimeoutError):
+        raise ValueError('Embedding provider unavailable. Check the connection.') from None
+    values = ((response.get('data') or [{}])[0] or {}).get('embedding')
+    if not isinstance(values, list) or len(values) < 768:
+        raise ValueError('Embedding service returned an unexpected vector size.')
+    # gemini-embedding-001 is trained so its leading dimensions carry most meaning (Google's own 768 option truncates
+    # the same way); the shortened vector must be re-normalised.
+    values = values[:768]
+    norm = math.sqrt(sum(x * x for x in values if isinstance(x, (int, float))))
+    return [x / norm for x in values] if norm else values
+
+
 def embed(text, key, query=False):
-    response = api_request('/models/' + EMBED_MODEL + ':embedContent', key, {
-        'model':'models/' + EMBED_MODEL, 'content':{'parts':[{'text':text[:20000]}]},
-        'taskType':'RETRIEVAL_QUERY' if query else 'RETRIEVAL_DOCUMENT', 'outputDimensionality':768})
-    values = response.get('embedding', {}).get('values')
+    if os.environ.get('EMBED_PROVIDER', 'gemini') == 'openrouter':
+        values = openrouter_embed(text)
+    else:
+        response = api_request('/models/' + EMBED_MODEL + ':embedContent', key, {
+            'model':'models/' + EMBED_MODEL, 'content':{'parts':[{'text':text[:20000]}]},
+            'taskType':'RETRIEVAL_QUERY' if query else 'RETRIEVAL_DOCUMENT', 'outputDimensionality':768})
+        values = response.get('embedding', {}).get('values')
     if not isinstance(values, list) or not values or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in values):
         raise ValueError('Embedding service returned no valid vector.')
     return values

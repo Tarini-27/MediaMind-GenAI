@@ -32,6 +32,20 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(r['answer']['claims'])
         self.assertEqual(r['metrics']['model_calls'],0)
         self.assertTrue(all(c['verification']=='exact_source_quote' for c in r['answer']['claims']))
+    def test_fixed_workflow_makes_no_model_decisions_even_with_a_model(self):
+        # C0 baseline: a connected model must be skipped by design, not merely unavailable.
+        calls=[]
+        def record(models,instruction,payload):calls.append(instruction);raise AssertionError('C0 called a model')
+        ctx=context('test-not-a-real-key','test/model','openrouter')
+        self.assertTrue(ctx.models.enabled)
+        with patch('capstone.models.Models.json',record),patch.dict('os.environ',{'GUARD_MODEL':''}):
+            events=list(run_events('b'*32,'paneer',ctx,filters={},mode='fixed'))
+        r=events[-1]
+        self.assertEqual(calls,[])
+        self.assertEqual([e['stage'] for e in events if e['type']=='stage'],['supervisor','retriever','writer','verifier','finish'])
+        self.assertEqual((r['metrics']['model_calls'],r['metrics']['mode']),(0,'fixed'))
+        self.assertTrue(r['answer']['claims'])
+        self.assertTrue(all(c['verification']=='exact_source_quote' and c['citations'] for c in r['answer']['claims']))
     def test_no_match_does_not_invent_an_answer(self):
         r=self.run_graph('volcanic tangerine')[-1]
         self.assertEqual(r['answer']['claims'],[]);self.assertTrue(r['answer']['unknowns'])
@@ -131,6 +145,8 @@ class AgentTests(unittest.TestCase):
             r=client.post('/api/chat',json={'question':'paneer'},headers=headers)
             self.assertEqual(r.status_code,200);self.assertIn('text/event-stream',r.headers['content-type'])
             self.assertIn('"type": "result"',r.text)
+            self.assertIn('"mode": "single"',r.text)
+            self.assertEqual(client.post('/api/chat',json={'question':'paneer','mode':'other'},headers=headers).status_code,400)
             self.assertNotIn('test-not-a-real-key',r.text)
             self.assertEqual(client.get('/health').status_code,200)
             self.assertEqual(client.get('/assistant.js').status_code,200)

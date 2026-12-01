@@ -125,6 +125,8 @@ async def chat(d:dict):
     for field in ('after','before'):
         try:filters[field]=max(0,float(filters.get(field,0)))
         except (ValueError,TypeError):raise ValueError('Invalid saved date.') from None
+    mode=d.get('mode','single')
+    if mode not in ('single','team','fixed'):raise ValueError('Unsupported assistant mode.')
     provider=d.get('provider','gemini')
     if provider not in ('gemini','openrouter'):raise ValueError('Unsupported provider.')
     ctx=context(str(d.get('api_key',''))[:300],str(d.get('model',''))[:150],provider,
@@ -137,7 +139,7 @@ async def chat(d:dict):
     def worker():
         started=time.monotonic()
         try:
-            for item in run_events(ident,question,ctx,resume=resume,filters=filters,save_requested=d.get('save_requested') is True,mode='team'):
+            for item in run_events(ident,question,ctx,resume=resume,filters=filters,save_requested=d.get('save_requested') is True,mode=mode):
                 loop.call_soon_threadsafe(queue.put_nowait,item)
             REQUESTS.labels('success').inc()
         except Exception as ex:
