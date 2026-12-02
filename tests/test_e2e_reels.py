@@ -6,7 +6,7 @@ import sys
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import pytest
-from capstone import local_state
+from mediamind.agents import local_state
 from evaluation import e2e_reels
 
 

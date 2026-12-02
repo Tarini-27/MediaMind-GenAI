@@ -28,11 +28,13 @@ All model calls go through OpenRouter. Enter your key in **Model connection** on
 
 ## One server
 
-`start.py` runs `capstone.api`, the only server. It carries:
+`start.py` runs `mediamind.api.app`, the only server. It carries:
 
-- **Role 2 workspace** (`capstone/role2_workspace.py`): the page at `/`, uploads, three background media workers, the library, retrieval testing, evidence inspection, `/media/{id}` playback and `/api/memory` preferences.
-- **Role 3 agents** (`capstone/api.py`, `capstone/graph.py`): `/api/chat` (streamed), chat restore/delete, notebook approval and `/api/notebook`.
-- `/health` and Prometheus `/metrics`.
+- **Role 2 workspace** (`src/mediamind/api/library.py`): the page at `/`, uploads, three background media workers, the library, retrieval testing, evidence inspection, `/media/{id}` playback and `/api/memory` preferences.
+- **Role 3 agents** (`src/mediamind/api/ask.py`, `src/mediamind/agents/graph.py`): `/api/chat` (streamed), chat restore/delete, notebook approval and `/api/notebook`.
+- `/health` and Prometheus `/metrics` (`src/mediamind/api/health.py`).
+
+Code layout under `src/mediamind/`: `library/` (Role 2: extraction, indexing, retrieval, source documents, categories), `agents/` (Role 3: graph, MCP servers, library handoff, memory, lessons), `security/` (policy, guards, approval grants), `api/` (the app and one router per area), and the shared `provider.py` and `connection.py`. One-off tools are in `scripts/`. Run modules from the repository root with `src` on `PYTHONPATH`; `start.py`, the tests and `python -m evaluation...` set this up themselves.
 
 One middleware applies to everything: localhost-only hosts, same-origin checks, an `X-App-Request: 1` header on writes, JSON-only POST bodies capped at 22 MB, and security headers. Media uploads stream to disk without a size cap.
 
@@ -59,7 +61,7 @@ Steps 4 and 5 need the OpenRouter key; without it a source stops at **needs key*
 
 The final answer is `{"title", "claims": [{"text", "citations": [...]}], "unknowns": [...]}`. Claims whose support cannot be established are dropped and noted in `unknowns`. Each run is capped at 18k tokens and 10 model calls. With `save_requested`, the run pauses on a LangGraph interrupt showing the exact note; approve, edit the title (which needs a new approval) or reject. Chats persist in SQLite checkpoints and survive restarts.
 
-`capstone/mcp_servers.py` is the project's only MCP layer, with three FastMCP servers over Role 2's library: **knowledge** (search, list, read sources, get passage, inspect source, get frame), **validation** (verify claims, check source version) and **actions** (publish an approved note, which needs a one-use grant). Read tools return storage failures as structured, retryable errors. Each agent role may only call the tools on its allow-list in `capstone/security.py`; the inspection tools are not on any agent's list yet.
+`src/mediamind/agents/mcp_servers.py` is the project's only MCP layer, with three FastMCP servers over Role 2's library: **knowledge** (search, list, read sources, get passage, inspect source, get frame), **validation** (verify claims, check source version) and **actions** (publish an approved note, which needs a one-use grant). Read tools return storage failures as structured, retryable errors. Each agent role may only call the tools on its allow-list in `src/mediamind/security/policy.py`; the inspection tools are not on any agent's list yet.
 
 ## Tests and evaluation
 
@@ -157,7 +159,7 @@ Fields lose visibility if their complete supporting evidence cannot be returned.
 Existing libraries migrate automatically by adding a schema table. Reads never
 call a model. Existing sources keep their saved results and display missing-field
 warnings until reprocessed with a key; there is no automatic paid backfill.
-`capstone.source_documents.build(lib, source_id, key)` can populate new fields
+`mediamind.library.source_documents.build(lib, source_id, key)` can populate new fields
 from stored evidence without uploading the file again. A failed/no-key upgrade
 preserves an existing model document. Schema fingerprints prevent stale fields
 from being read under a changed definition. Editing definitions is outside this

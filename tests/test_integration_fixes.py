@@ -15,21 +15,23 @@ import numpy as np
 import pytest
 from fastmcp import Client
 from packaging.requirements import Requirement
-from capstone import dense_media as dense, role2_workspace as workspace, role2_handoff
-from capstone.connection import current_key,retrieval_key,HEADER
-from capstone.context_chunks import build as build_context
-from capstone.library_service import Library
-from capstone.speech_backend import backend,transcribe,faster_model
-from capstone.security import Budget
+from mediamind.library import dense_media as dense
+from mediamind.api import library as workspace
+from mediamind.agents import role2_handoff
+from mediamind.connection import current_key,retrieval_key,HEADER
+from mediamind.library.context_chunks import build as build_context
+from mediamind.library.library_service import Library
+from mediamind.library.speech_backend import backend,transcribe,faster_model
+from mediamind.security.policy import Budget
 from tests.test_source_documents import prepared
-from import_rag import install
+from scripts.import_rag import install
 
 
 @pytest.mark.parametrize('system,machine,expected',[
     ('Windows','AMD64','faster-whisper'),('Linux','x86_64','faster-whisper'),
     ('Darwin','x86_64','faster-whisper'),('Darwin','arm64','mlx')])
 def test_platform_selects_supported_asr(system,machine,expected):
-    with patch('capstone.speech_backend.platform.system',return_value=system),patch('capstone.speech_backend.platform.machine',return_value=machine):
+    with patch('mediamind.library.speech_backend.platform.system',return_value=system),patch('mediamind.library.speech_backend.platform.machine',return_value=machine):
         assert backend()==expected
 
 
@@ -41,7 +43,7 @@ def test_faster_whisper_uses_cpu_int8_and_normalizes_words(monkeypatch,tmp_path)
     whisper=SimpleNamespace(WhisperModel=MagicMock(return_value=model))
     faster_model.cache_clear()
     try:
-        with patch('capstone.speech_backend.backend',return_value='faster-whisper'),patch.dict(sys.modules,{'faster_whisper':whisper}):
+        with patch('mediamind.library.speech_backend.backend',return_value='faster-whisper'),patch.dict(sys.modules,{'faster_whisper':whisper}):
             result,name=transcribe(np.zeros(16000,dtype=np.float32),None,tmp_path)
         whisper.WhisperModel.assert_called_once_with('tiny',device='cpu',compute_type='int8')
         assert name=='faster-whisper/tiny'
@@ -53,12 +55,12 @@ def test_faster_whisper_uses_cpu_int8_and_normalizes_words(monkeypatch,tmp_path)
 
 def test_mlx_path_and_missing_mlx_fallback(tmp_path):
     mlx=SimpleNamespace(transcribe=MagicMock(return_value={'language':'mr','segments':[]}))
-    with patch('capstone.speech_backend.backend',return_value='mlx'),patch.dict(sys.modules,{'mlx_whisper':mlx}):
+    with patch('mediamind.library.speech_backend.backend',return_value='mlx'),patch.dict(sys.modules,{'mlx_whisper':mlx}):
         result,name=transcribe(np.zeros(16000), 'mr', tmp_path)
     assert name=='mlx-community/whisper-large-v3-turbo'
     assert mlx.transcribe.call_args.kwargs['language']=='mr'
     model=MagicMock();model.transcribe.return_value=(iter([]),SimpleNamespace(language='en'))
-    with patch('capstone.speech_backend.backend',return_value='mlx'),patch.dict(sys.modules,{'mlx_whisper':None}),patch('capstone.speech_backend.faster_model',return_value=model):
+    with patch('mediamind.library.speech_backend.backend',return_value='mlx'),patch.dict(sys.modules,{'mlx_whisper':None}),patch('mediamind.library.speech_backend.faster_model',return_value=model):
         assert transcribe(np.zeros(16000),None,tmp_path)[1].startswith('faster-whisper/')
 
 
@@ -90,7 +92,7 @@ def test_speech_persists_timestamps_and_actual_backend(tmp_path):
     vad=SimpleNamespace(VadOptions=lambda **kw:kw,get_speech_timestamps=lambda *a,**kw:[{'start':0,'end':16000}])
     with patch('av.open',return_value=container),patch.dict(sys.modules,{'faster_whisper.vad':vad}),\
          patch('subprocess.run',return_value=SimpleNamespace(stdout=np.ones(16000,dtype=np.float32).tobytes())),\
-         patch('capstone.speech_backend.transcribe',return_value=(result,'faster-whisper/tiny')):
+         patch('mediamind.library.speech_backend.transcribe',return_value=(result,'faster-whisper/tiny')):
         dense.speech(media=lib.media,out=lib.directory)
     with lib.db() as db:row=db.execute("SELECT * FROM evidence WHERE source_id='s'").fetchone()
     assert row['method']=='faster-whisper/tiny' and row['start']==0 and row['end']==.5
@@ -130,7 +132,7 @@ def test_page_key_reaches_fresh_handoff_libraries_and_reranker(prepared,monkeypa
     seen=[]
     def rank(lib,query,allowed,kinds,mode,model,key):
         seen.append(key);return [{'id':'travel:1','score':1,'context':'Kyoto','semantic_similarity':.9}]
-    with patch('capstone.retrieval_candidates.rank',side_effect=rank),patch('capstone.grounded_reranker.order',return_value=([{'id':'travel:1'}],{'model':'mock'})) as order:
+    with patch('mediamind.library.retrieval_candidates.rank',side_effect=rank),patch('mediamind.library.grounded_reranker.order',return_value=([{'id':'travel:1'}],{'model':'mock'})) as order:
         assert role2_handoff.retrieve('Kyoto',rerank=True)['passages']
         assert order.call_args.args[3]=='page-test-key'
         workspace._key='rotated-test-key'
@@ -139,10 +141,10 @@ def test_page_key_reaches_fresh_handoff_libraries_and_reranker(prepared,monkeypa
 
 
 def test_request_key_is_scoped_and_graph_uses_it(monkeypatch):
-    from capstone.graph import tool
+    from mediamind.agents.graph import tool
     monkeypatch.setattr(workspace,'_key','page-key')
     runtime=SimpleNamespace(context=SimpleNamespace(models=SimpleNamespace(key='request-key'),budget=Budget()))
-    with patch('capstone.graph.invoke',side_effect=lambda *a:current_key()):
+    with patch('mediamind.agents.graph.invoke',side_effect=lambda *a:current_key()):
         assert tool(runtime,'single','search_passages',{'query':'Kyoto'})=='request-key'
     assert current_key()=='page-key'
     with retrieval_key('outer'):
@@ -152,14 +154,14 @@ def test_request_key_is_scoped_and_graph_uses_it(monkeypatch):
 
 
 def test_remote_mcp_forwards_key_outside_tool_args_and_trace(tmp_path,monkeypatch):
-    from capstone.mcp_servers import invoke
+    from mediamind.agents.mcp_servers import invoke
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
-    script="""from capstone import mcp_servers as m
-from capstone.connection import current_key
+    script="""from mediamind.agents import mcp_servers as m
+from mediamind.connection import current_key
 m.role2_handoff.retrieve=lambda *a,**kw: {'key_received':current_key()=='transport-test-key'}
 m.knowledge.run(transport='http',host='127.0.0.1',port=PORT)
 """.replace('PORT',str(port))
-    env={**os.environ,'OPENROUTER_API_KEY':''}
+    env={**os.environ,'OPENROUTER_API_KEY':'','PYTHONPATH':str(Path(__file__).parents[1]/'src')}
     with (tmp_path/'mcp.log').open('w') as log:
         process=subprocess.Popen([sys.executable,'-c',script],cwd=Path(__file__).parents[1],env=env,stdout=log,stderr=log)
         try:
@@ -210,10 +212,10 @@ def test_import_failure_preserves_existing_target_and_cleans_temp(tmp_path):
 
 
 def test_writable_library_query_cache_survives_a_fresh_process(prepared):
-    from capstone.context_chunks import cache_queries,vector,CLOUD
-    with patch('capstone.context_chunks.OpenRouter.embed',return_value=[[1.,0.]]) as embed:
+    from mediamind.library.context_chunks import cache_queries,vector,CLOUD
+    with patch('mediamind.library.context_chunks.OpenRouter.embed',return_value=[[1.,0.]]) as embed:
         cache_queries(prepared,['Kyoto'],CLOUD,'test-key')
     assert embed.call_count==1
     second=Library(prepared.directory)
-    with patch('capstone.context_chunks.OpenRouter.embed',side_effect=AssertionError('Cache should be shared')):
+    with patch('mediamind.library.context_chunks.OpenRouter.embed',side_effect=AssertionError('Cache should be shared')):
         assert vector(second,'Kyoto',CLOUD).tolist()==[1.,0.]

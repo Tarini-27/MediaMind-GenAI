@@ -4,9 +4,9 @@ from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 from PIL import Image
-from capstone.library_service import Library,LibraryError
-from capstone.import_pipeline import prepare
-from capstone.passage_contract import SearchData
+from mediamind.library.library_service import Library,LibraryError
+from mediamind.library.import_pipeline import prepare
+from mediamind.library.passage_contract import SearchData
 from evaluation.role2_recall import recall_at_5
 
 class PipelineTests(unittest.TestCase):
@@ -42,12 +42,12 @@ class PipelineTests(unittest.TestCase):
                     rows=db.execute('SELECT id FROM rag_chunks').fetchall()
                     for r in rows:db.execute('INSERT OR REPLACE INTO chunk_vectors VALUES(?,?,?,?)',(r['id'],model,2,np.ones(2,dtype='<f4').tobytes()))
                 return len(rows)
-            with patch('capstone.import_pipeline.dense.speech',side_effect=stage('speech')), \
-                patch('capstone.import_pipeline.dense.frame_vectors',side_effect=stage('frame_embeddings')), \
-                patch('capstone.import_pipeline.dense.text_vectors',side_effect=embed_local), \
-                patch('capstone.import_pipeline.OpenRouter.request',autospec=True,side_effect=generate), \
-                patch('capstone.import_pipeline.OpenRouter.embed',side_effect=lambda texts:[[1.]*1536 for t in texts]), \
-                patch('capstone.context_chunks.embed_chunks',side_effect=embed_context):
+            with patch('mediamind.library.import_pipeline.dense.speech',side_effect=stage('speech')), \
+                patch('mediamind.library.import_pipeline.dense.frame_vectors',side_effect=stage('frame_embeddings')), \
+                patch('mediamind.library.import_pipeline.dense.text_vectors',side_effect=embed_local), \
+                patch('mediamind.library.import_pipeline.OpenRouter.request',autospec=True,side_effect=generate), \
+                patch('mediamind.library.import_pipeline.OpenRouter.embed',side_effect=lambda texts:[[1.]*1536 for t in texts]), \
+                patch('mediamind.library.context_chunks.embed_chunks',side_effect=embed_context):
                 prepare(lib,sid,'TEST_KEY')
             with lib.db() as db:
                 db.execute("UPDATE workspace_sources SET status='ready' WHERE source_id=?",(sid,))
@@ -71,7 +71,7 @@ class PipelineTests(unittest.TestCase):
             with lib.db() as db:
                 db.execute('INSERT INTO sources VALUES(?,?,?,?)',(sid,path.name,sha,json.dumps({'media_type':'video','has_audio':False})))
             phases=[]
-            with patch('capstone.import_pipeline.dense.speech',side_effect=RuntimeError('stop after sampling')):
+            with patch('mediamind.library.import_pipeline.dense.speech',side_effect=RuntimeError('stop after sampling')):
                 with self.assertRaisesRegex(RuntimeError,'stop after sampling'):
                     prepare(lib,sid,'',lambda text,**kw:phases.append((text,kw)))
             selected=sorted(int(p.stem) for p in (lib.directory/'staging'/sid).glob('*.png'))

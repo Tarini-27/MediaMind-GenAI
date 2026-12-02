@@ -5,11 +5,12 @@ from unittest.mock import patch
 from PIL import Image
 from fastapi.testclient import TestClient
 from fastmcp import Client
-from capstone.library_service import Library
-from capstone.passage_contract import Passage
-from capstone import role2_handoff, role2_workspace as web
-from capstone.api import api
-from capstone.mcp_servers import SERVERS
+from mediamind.library.library_service import Library
+from mediamind.library.passage_contract import Passage
+from mediamind.agents import role2_handoff
+from mediamind.api import library as web
+from mediamind.api.app import api
+from mediamind.agents.mcp_servers import SERVERS
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):

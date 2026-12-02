@@ -3,12 +3,12 @@ import hashlib
 import json
 from unittest.mock import patch
 import pytest
-from capstone.library_service import Library, LibraryError
-from capstone import role2_handoff
-from capstone.mcp_servers import invoke
-from capstone.security import Budget
-from capstone.source_contract import WholeSource, SourcesData, SourceHeader
-from capstone.source_documents import build, tables, validated, records, materialize_selections
+from mediamind.library.library_service import Library, LibraryError
+from mediamind.agents import role2_handoff
+from mediamind.agents.mcp_servers import invoke
+from mediamind.security.policy import Budget
+from mediamind.library.source_contract import WholeSource, SourcesData, SourceHeader
+from mediamind.library.source_documents import build, tables, validated, records, materialize_selections
 
 
 @pytest.fixture
@@ -51,11 +51,11 @@ def test_model_document_persists_and_reads_do_not_call_provider(prepared):
     response['category_fields']={f['name']:{'value':None,'evidence_ids':[]} for f in lib.category_schema('food')['fields']}
     for field in ('steps','key_points'):
         response[field]=[{'evidence_ids':point['evidence_ids']} for point in response[field]]
-    with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}) as request:
+    with patch('mediamind.library.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}) as request:
         assert build(lib,'recipe','TEST_KEY')['method']=='model'
         assert build(lib,'recipe','TEST_KEY')['cached'] is True
         assert request.call_count==1
-    with patch('capstone.source_documents.OpenRouter.request',side_effect=AssertionError('No model calls on reads')):
+    with patch('mediamind.library.source_documents.OpenRouter.request',side_effect=AssertionError('No model calls on reads')):
         reloaded=Library(lib.directory)
         result=reloaded.read_source('recipe')
         WholeSource.model_validate(result)
@@ -126,7 +126,7 @@ def test_stale_document_cannot_reuse_old_ingredients_or_change_passage_contract(
 
 
 def test_provider_failure_falls_back_without_inventing_recipe(prepared):
-    with patch('capstone.source_documents.OpenRouter.request',side_effect=ValueError('provider unavailable')):
+    with patch('mediamind.library.source_documents.OpenRouter.request',side_effect=ValueError('provider unavailable')):
         assert build(prepared,'recipe','TEST_KEY')['method']=='extractive_fallback'
     result=prepared.read_source('recipe')
     assert result['summary'] and result['ingredients']==[] and result['steps']==[]

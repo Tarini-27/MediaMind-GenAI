@@ -38,7 +38,7 @@ that run and forwarded to remote knowledge MCP outside tool arguments/traces.
 With the app and MCP processes stopped, import a supplied RAG snapshot:
 
 ```powershell
-.\.venv\Scripts\python.exe import_rag.py path\to\rag.sqlite3
+.\.venv\Scripts\python.exe scripts\import_rag.py path\to\rag.sqlite3
 ```
 
 Existing data is protected unless `--replace` is explicitly supplied. Both SQLite

@@ -2,10 +2,10 @@
 import json,unittest
 from unittest.mock import patch
 from tests import test_workspace as fixture
-from capstone.grounded_reranker import order
-from capstone.retrieval_support import requested_detail_supported
-from capstone.retrieval_context import build
-from capstone.query_plan import variants
+from mediamind.library.grounded_reranker import order
+from mediamind.library.retrieval_support import requested_detail_supported
+from mediamind.library.retrieval_context import build
+from mediamind.library.query_plan import variants
 
 class GroundedTests(unittest.TestCase):
     setUp=fixture.WorkspaceTests.setUp
@@ -35,19 +35,19 @@ class GroundedTests(unittest.TestCase):
         self.assertTrue(any('Add broccoli to pasta.' in r[0] for r in rows));self.assertEqual(before,self.lib.version(sid))
     def test_local_query_plan_makes_no_model_calls(self):
         self.lib.config['query_planner_model']='local'
-        with patch('capstone.provider.OpenRouter.request') as request:
+        with patch('mediamind.provider.OpenRouter.request') as request:
             qs=variants(self.lib,'Which recipe uses paneer without cream and what is its protein content?','TEST')
         request.assert_not_called();self.assertIn('without',qs[1]);self.assertLessEqual(len(qs),3)
     def test_quote_must_come_from_own_passage_and_cannot_be_borrowed_from_context(self):
         sid,pid=self.indexed();candidate=self.lib.passage(pid).model_dump();candidate['context']='The hotel room number is 315.'
         response={'status':'completed','output_text':json.dumps({'answerable':True,'ranked':[{'candidate':'P1','relevance':3,'supporting_quote':'room number is 315'}]})}
-        with patch('capstone.grounded_reranker.OpenRouter.request',return_value=response):
+        with patch('mediamind.library.grounded_reranker.OpenRouter.request',return_value=response):
             rows,_=order(self.lib,'What is the room number?',[candidate],'TEST','openai/gpt-4.1-mini')
         self.assertEqual(rows,[])
     def test_grounded_decision_caches_and_keeps_original_script(self):
         sid,pid=self.indexed();candidate=self.lib.passage(pid).model_dump()
         response={'status':'completed','output_text':json.dumps({'answerable':True,'ranked':[{'candidate':'P1','relevance':3,'supporting_quote':'ब्रोकली'}]},ensure_ascii=False)}
-        with patch('capstone.grounded_reranker.OpenRouter.request',return_value=response) as request:
+        with patch('mediamind.library.grounded_reranker.OpenRouter.request',return_value=response) as request:
             rows,_=order(self.lib,'What should I add?',[candidate],'TEST','openai/gpt-4.1-mini')
             again,_=order(self.lib,'What should I add?',[candidate],'TEST','openai/gpt-4.1-mini')
         self.assertEqual(rows,[{'id':pid,'relevance':3}]);self.assertEqual(again,rows);self.assertEqual(request.call_count,1)
@@ -59,23 +59,23 @@ class GroundedTests(unittest.TestCase):
         sid,pid=self.indexed();candidate=self.lib.passage(pid).model_dump()
         wrong={'status':'completed','output_text':json.dumps({'answerable':True,'ranked':[{'candidate':'UNKNOWN','relevance':3,'supporting_quote':'ब्रोकली'}]})}
         correct={'status':'completed','output_text':json.dumps({'answerable':True,'ranked':[{'candidate':'P1','relevance':3,'supporting_quote':'ब्रोकली'}]})}
-        with patch('capstone.grounded_reranker.OpenRouter.request',side_effect=[wrong,correct]) as request:
+        with patch('mediamind.library.grounded_reranker.OpenRouter.request',side_effect=[wrong,correct]) as request:
             rows,_=order(self.lib,'What is added?',[candidate],'TEST','openai/gpt-4.1-mini')
         self.assertEqual(request.call_count,2);self.assertEqual(rows[0]['id'],pid)
     def test_batch_materialization_keeps_public_citation_contract(self):
         sid,pid=self.indexed();before=self.lib.passage(pid)
-        from capstone.context_chunks import build as parent_build
+        from mediamind.library.context_chunks import build as parent_build
         parent_build(self.lib)
         hit={'id':pid,'score':.02,'semantic_similarity':.9,'context':'A broccoli recipe.'}
-        with patch('capstone.retrieval_candidates.rank',return_value=[hit]):
+        with patch('mediamind.library.retrieval_candidates.rank',return_value=[hit]):
             result=self.lib.search_passages('What is added?',rerank=False)
         after=result.passages[0].model_dump();after.pop('score')
         self.assertEqual(after,before.model_dump())
     def test_context_readiness_rejects_missing_and_stale_derived_vectors(self):
         import numpy as np
-        from capstone.retrieval_context import require_ready
-        from capstone.library_service import LibraryError
-        from capstone.context_chunks import CLOUD
+        from mediamind.library.retrieval_context import require_ready
+        from mediamind.library.library_service import LibraryError
+        from mediamind.library.context_chunks import CLOUD
         sid,pid=self.indexed();build(self.lib)
         with self.assertRaises(LibraryError):require_ready(self.lib,sid)
         with self.lib.db() as d:

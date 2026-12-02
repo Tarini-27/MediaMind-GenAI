@@ -10,11 +10,11 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import pytest
 from fastapi.testclient import TestClient
 from fastmcp import Client
-from capstone import storage, role2_handoff, local_state
-from capstone.graph import get_graph,run_events,context,close_graph
-from capstone.api import api
-from capstone.mcp_servers import SERVERS,invoke
-from capstone.security import Budget
+from mediamind.agents import storage, role2_handoff, local_state
+from mediamind.agents.graph import get_graph,run_events,context,close_graph
+from mediamind.api.app import api
+from mediamind.agents.mcp_servers import SERVERS,invoke
+from mediamind.security.policy import Budget
 
 @pytest.mark.usefixtures('sample_library')
 class AgentTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class AgentTests(unittest.TestCase):
         def record(models,instruction,payload):calls.append(instruction);raise AssertionError('C0 called a model')
         ctx=context('test-not-a-real-key','test/model')
         self.assertTrue(ctx.models.enabled)
-        with patch('capstone.models.Models.json',record),patch.dict('os.environ',{'GUARD_MODEL':''}):
+        with patch('mediamind.agents.models.Models.json',record),patch.dict('os.environ',{'GUARD_MODEL':''}):
             events=list(run_events('b'*32,'paneer',ctx,filters={},mode='fixed'))
         r=events[-1]
         self.assertEqual(calls,[])
@@ -52,7 +52,7 @@ class AgentTests(unittest.TestCase):
         self.assertNotEqual(old,new)
         with self.assertRaises(ValueError):list(run_events('a'*32,ctx=context(),resume={'action':'approve','approval_hash':old}))
         # Simulates a restarted process using a new saver and reconstructed graph.
-        import capstone.graph as module
+        import mediamind.agents.graph as module
         module._graph=None
         events=list(run_events('a'*32,ctx=context(),resume={'action':'approve','approval_hash':new}))
         self.assertTrue(events[-1]['published']['published']);self.assertEqual(len(storage.notebook()),1)
@@ -104,7 +104,7 @@ class AgentTests(unittest.TestCase):
             if instruction.startswith('Verifier:'):return {'supported_indexes':[]}
             if payload.get('verifier_feedback'):return {'claims':[],'unknowns':['Sugar quantity was not stated.']}
             return {'claims':[{'text':'Use 900g sugar.','passage_ids':[payload['passages'][0]['id']]}],'unknowns':[]}
-        with patch('capstone.models.Models.json',fake):
+        with patch('mediamind.agents.models.Models.json',fake):
             events=list(run_events('c'*32,'paneer',context('test-not-a-real-key','test/model'),filters={},mode='team'))
         self.assertEqual(events[-1]['answer']['claims'],[])
         self.assertIn('replan',[e.get('stage') for e in events]);self.assertTrue(any('Verifier:' in x for x in calls))
@@ -140,7 +140,7 @@ class AgentTests(unittest.TestCase):
             self.assertNotIn('test-not-a-real-key',r.text)
             self.assertEqual(client.get('/health').status_code,200)
     def test_one_server_carries_every_workspace_route_under_one_boundary(self):
-        from capstone import role2_workspace
+        from mediamind.api import library as role2_workspace
         mounted={(path.replace('{pid}','{pid:path}'),m.upper()) for path,ops in api.openapi()['paths'].items() for m in ops}
         self.assertLessEqual({(r.path,m) for r in role2_workspace.router.routes for m in r.methods},mounted)
         self.assertEqual({m for p,m in mounted if p=='/api/memory'},{'GET','POST'})
@@ -164,9 +164,9 @@ class BackendTests(unittest.TestCase):
         import os,socket,subprocess,time
         with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
         # The library location and offline search config are already in the environment.
-        env={**os.environ,'KNOWLEDGE_DATA_DIR':str(local_state.DATA)}
+        env={**os.environ,'KNOWLEDGE_DATA_DIR':str(local_state.DATA),'PYTHONPATH':str(Path(__file__).resolve().parents[1]/'src')}
         for name in ('OPENROUTER_API_KEY','GUARD_API_KEY'):env.pop(name,None)
-        process=subprocess.Popen([sys.executable,'-m','capstone.mcp_servers','knowledge','--port',str(port)],cwd=Path(__file__).resolve().parents[1],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        process=subprocess.Popen([sys.executable,'-m','mediamind.agents.mcp_servers','knowledge','--port',str(port)],cwd=Path(__file__).resolve().parents[1],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:
             async def check():
                 for _ in range(80):

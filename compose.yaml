@@ -29,19 +29,19 @@ services:
       retries: 12
   knowledge:
     <<: *gather
-    command: ["python", "-m", "capstone.mcp_servers", "knowledge", "--port", "8902"]
+    command: ["python", "-m", "mediamind.agents.mcp_servers", "knowledge", "--port", "8902"]
     volumes: ["gather-data:/data", "model-cache:/models"]
     depends_on:
       api: {condition: service_healthy}
   validation:
     <<: *gather
-    command: ["python", "-m", "capstone.mcp_servers", "validation", "--port", "8903"]
+    command: ["python", "-m", "mediamind.agents.mcp_servers", "validation", "--port", "8903"]
     volumes: ["gather-data:/data"]
     depends_on:
       api: {condition: service_healthy}
   actions:
     <<: *gather
-    command: ["python", "-m", "capstone.mcp_servers", "actions", "--port", "8904"]
+    command: ["python", "-m", "mediamind.agents.mcp_servers", "actions", "--port", "8904"]
     volumes: ["gather-data:/data"]
     depends_on:
       api: {condition: service_healthy}

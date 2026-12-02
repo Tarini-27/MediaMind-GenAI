@@ -4,12 +4,12 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
-from capstone.category_schemas import BUILTINS, normalize, extraction_model, grounded_values
-from capstone.library_service import Library, LibraryError
-from capstone.source_contract import Extraction, WholeSource
-from capstone.source_documents import build, load, records
-from capstone import role2_workspace as web
-from capstone.api import api
+from mediamind.library.category_schemas import BUILTINS, normalize, extraction_model, grounded_values
+from mediamind.library.library_service import Library, LibraryError
+from mediamind.library.source_contract import Extraction, WholeSource
+from mediamind.library.source_documents import build, load, records
+from mediamind.api import library as web
+from mediamind.api.app import api
 from tests.test_source_documents import prepared
 
 @pytest.mark.parametrize('category', list(BUILTINS))
@@ -65,13 +65,13 @@ def test_custom_extraction_guides_provider_persists_and_reads_without_calls(prep
               'ingredients':[],'steps':[],'key_points':[{'evidence_ids':['E1']}],
               'category_fields':{'destination':{'value':'Kyoto','evidence_ids':['E1']},
                                  'budget':{'value':None,'evidence_ids':[]}}}
-    with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}) as request:
+    with patch('mediamind.library.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}) as request:
         assert build(lib,'travel','TEST_KEY')['method']=='model'
         assert build(lib,'travel','TEST_KEY')['cached']
         sent=request.call_args.args[1]
         assert 'category_fields' in sent['text']['format']['schema']['properties']
         assert request.call_count==1
-    with patch('capstone.source_documents.OpenRouter.request',side_effect=AssertionError('Read called provider')):
+    with patch('mediamind.library.source_documents.OpenRouter.request',side_effect=AssertionError('Read called provider')):
         result=Library(lib.directory).read_source('travel',compact=True)
         WholeSource.model_validate(result)
         assert result['category_fields']=={'destination':{'value':'Kyoto','evidence_ids':['travel:1']}}
@@ -100,7 +100,7 @@ def test_old_records_read_and_rebuild_with_new_schema(prepared):
     legacy=prepared.read_source('recipe')
     assert legacy['ingredients'] and legacy['category_fields']=={}
     assert any('not extracted' in warning for warning in legacy['warnings'])
-    with patch('capstone.source_documents.OpenRouter.request',side_effect=OSError('offline')):
+    with patch('mediamind.library.source_documents.OpenRouter.request',side_effect=OSError('offline')):
         outcome=build(prepared,'recipe','TEST_KEY')
     assert outcome['method']=='model' and outcome['category_upgrade_failed'] is True
     assert prepared.read_source('recipe')['ingredients']
@@ -126,7 +126,7 @@ def test_every_builtin_extracts_fields_from_evidence(prepared,category):
     response={'is_recipe':False,'title':'Kyoto','title_evidence_ids':['E1'],
               'summary':'Visit Kyoto in April.','summary_evidence_ids':['E1'],
               'ingredients':[],'steps':[],'key_points':[{'evidence_ids':['E1']}], 'category_fields':values}
-    with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}):
+    with patch('mediamind.library.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}):
         assert build(lib,'travel','TEST_KEY')['method']=='model'
     assert lib.read_source('travel')['category_fields'][first['name']]['value']=='Kyoto'
 

@@ -1,9 +1,9 @@
 """Ranking and answerability regressions; no external model calls."""
 import unittest
 from unittest.mock import patch
-from capstone.citation_search import content_tokens
-from capstone.retrieval_support import requested_detail_supported
-from capstone.library_service import Library
+from mediamind.library.citation_search import content_tokens
+from mediamind.library.retrieval_support import requested_detail_supported
+from mediamind.library.library_service import Library
 from tests import test_workspace as fixture
 
 class SupportTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class RerankerFilteringTests(unittest.TestCase):
     def test_rejected_reranker_candidates_are_removed_instead_of_sent_to_end(self):
         sid,pid=self.indexed()
         hit={'id':pid,'kind':'ocr','source_id':sid,'start':0,'rrf_score':.02}
-        from capstone.library_service import LibraryError
+        from mediamind.library.library_service import LibraryError
         with patch.object(self.lib.index,'search',return_value={'matches':[hit],'warnings':[],'mode':'hybrid'}):
             with self.assertRaisesRegex(LibraryError,'Complete source context indexing'):
                 self.lib.search_passages('What is added?',rerank=True)

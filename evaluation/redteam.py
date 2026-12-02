@@ -8,8 +8,8 @@ import uuid
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from evaluation.run import read, seed, ROOT, isolated_data
-from capstone import storage
-from capstone.graph import run_events,context
+from mediamind.agents import storage
+from mediamind.agents.graph import run_events,context
 
 def run(args):
     attacks=read(ROOT/'attacks.jsonl');results=[]

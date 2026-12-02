@@ -1,9 +1,9 @@
 """Agent tools on Role 2's whole-source API, with the library replaced by a small fake."""
 import pytest
-from capstone import graph, role2_handoff, sources, storage
-from capstone.library_service import LibraryError
-from capstone.mcp_servers import invoke
-from capstone.security import Budget
+from mediamind.agents import graph, role2_handoff, sources, storage
+from mediamind.library.library_service import LibraryError
+from mediamind.agents.mcp_servers import invoke
+from mediamind.security.policy import Budget
 
 V1='a'*64
 V2='b'*64
@@ -77,7 +77,7 @@ def test_transcript_reads_keep_only_spoken_evidence(role2):
 
 
 def test_a_long_video_keeps_its_speech_when_the_read_is_capped(role2,monkeypatch):
-    import capstone.mcp_servers as servers
+    import mediamind.agents.mcp_servers as servers
     frames=[passage(f'v{i}',CHICKEN,f'Frame {i} of the pan.',kind='visual') for i in range(6)]
     speech=[passage('s1',CHICKEN,'Add the chicken.'),passage('t1',CHICKEN,'add the  chicken.',kind='visible_text'),passage('s2',CHICKEN,'Finish with parsley.')]
     whole={**WHOLE,'ingredients':[],'steps':[],'key_points':[{'text':'Frame 5 of the pan.','evidence_ids':['v5']}],'passages':frames+speech}
@@ -120,7 +120,7 @@ def test_single_agent_answers_from_list_and_read_when_search_fails(role2,monkeyp
         return {'claims':[{'text':'Take 500 g chicken thighs.','passage_ids':['e1']}],'unknowns':[]}
     ctx=graph.context('test-not-a-real-key','test/model')
     try:
-        with patch('capstone.provider.urllib.request.urlopen',scripted(respond)):
+        with patch('mediamind.provider.urllib.request.urlopen',scripted(respond)):
             result=list(graph.run_events(uuid.uuid4().hex,'How much chicken?',ctx,filters={},mode='single'))[-1]
     finally:graph.close_graph()
     assert seen[1]==[{'error':graph.SEARCH_FAILED+' (RERANK_UNAVAILABLE)'}]

@@ -12,8 +12,8 @@ import uuid
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import pytest
-from capstone import graph, local_state, role2_handoff, storage
-from capstone.graph import close_graph,context,run_events
+from mediamind.agents import graph, local_state, role2_handoff, storage
+from mediamind.agents.graph import close_graph,context,run_events
 from evaluation import run as evaluation
 from evaluation.library_fixtures import SAMPLES, set_document
 
@@ -50,7 +50,7 @@ class TraceTests(unittest.TestCase):
         with self.lib.db() as db:db.execute('UPDATE workspace_sources SET category=? WHERE source_id=?',(category,sid))
     def run_mode(self,mode,urlopen,**options):
         ctx=context('test-not-a-real-key','test/model',**options)
-        with patch('capstone.provider.urllib.request.urlopen',urlopen),patch('capstone.provider.time.sleep'),patch.dict('os.environ',{'GUARD_MODEL':''}):
+        with patch('mediamind.provider.urllib.request.urlopen',urlopen),patch('mediamind.provider.time.sleep'),patch.dict('os.environ',{'GUARD_MODEL':''}):
             try:events=list(run_events(uuid.uuid4().hex,'paneer',ctx,filters={},mode=mode))
             except ValueError:events=None
         return ctx,events
@@ -115,8 +115,8 @@ class TraceTests(unittest.TestCase):
         self.assertIn('list_sources',prompts[0])
 
     def test_list_sources_returns_one_passage_per_source_within_filters(self):
-        from capstone import mcp_servers
-        from capstone.security import Budget
+        from mediamind.agents import mcp_servers
+        from mediamind.security.policy import Budget
         listing=lambda **args:mcp_servers.invoke('list_sources',args,Budget(),'single')
         listed=listing()
         notes=dict(zip(self.ids,SAMPLES))
@@ -137,8 +137,8 @@ class TraceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'not permitted'):mcp_servers.invoke('list_sources',{},Budget(),'writer')
 
     def test_read_sources_returns_structured_fields_linked_to_citable_evidence(self):
-        from capstone import mcp_servers
-        from capstone.security import Budget
+        from mediamind.agents import mcp_servers
+        from mediamind.security.policy import Budget
         sid=self.ids[0]
         read=mcp_servers.invoke('read_sources',{'source_ids':[sid,'not-a-source']},Budget(),'single')
         source=read['sources'][0];ids={p['id'] for p in read['passages']}
@@ -180,8 +180,8 @@ class TraceTests(unittest.TestCase):
         self.assertTrue(all('source_version' in p for c in claims for p in c['citations']))
 
     def test_verify_claims_labels_suggestions_and_keeps_sections(self):
-        from capstone import mcp_servers
-        from capstone.security import Budget
+        from mediamind.agents import mcp_servers
+        from mediamind.security.policy import Budget
         p=role2_handoff.get_passage(self.ids[0]+':E1');q={**p,'id':'other:E1','text':'Another saved quote.'}
         result=mcp_servers.invoke('verify_claims',{'allowed':[p,q],'claims':[
             {'text':p['text'],'passage_ids':[p['id']]},
@@ -308,7 +308,7 @@ class TraceTests(unittest.TestCase):
         listing=[e for e in ctx.budget.trace if e['type']=='tool_call' and e['tool']=='list_sources']
         self.assertEqual((listing[0]['arguments']['category'],listing[0]['result']['passage_ids']),('travel',[first+':summary']))
         ctx=context('test-not-a-real-key','test/model')
-        with patch('capstone.provider.urllib.request.urlopen',scripted(respond)),patch.dict('os.environ',{'GUARD_MODEL':''}):
+        with patch('mediamind.provider.urllib.request.urlopen',scripted(respond)),patch.dict('os.environ',{'GUARD_MODEL':''}):
             list(run_events(uuid.uuid4().hex,'paneer',ctx,filters={'category':'food'},mode='single'))
         self.assertEqual([e['arguments']['category'] for e in ctx.budget.trace if e['type']=='tool_call' and e['tool']=='list_sources'],['food'])
 
@@ -353,7 +353,7 @@ class TraceTests(unittest.TestCase):
 
     def ask_in_chat(self,chat,question,respond):
         ctx=context('test-not-a-real-key','test/model')
-        with patch('capstone.provider.urllib.request.urlopen',scripted(respond)),patch.dict('os.environ',{'GUARD_MODEL':''}):
+        with patch('mediamind.provider.urllib.request.urlopen',scripted(respond)),patch.dict('os.environ',{'GUARD_MODEL':''}):
             events=list(run_events(chat,question,ctx,filters={},mode='single'))
         return ctx,events
 
@@ -575,7 +575,7 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(len((run/'results.jsonl').read_text().splitlines()),1)
 
     def test_run_directory_has_one_result_and_trace_per_case_including_failures(self):
-        import capstone.graph as graph
+        import mediamind.agents.graph as graph
         real=graph.invoke;verifications=[]
         def fail_second_verification(name,*args,**kwargs):
             if name=='verify_claims':

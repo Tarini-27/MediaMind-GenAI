@@ -2,9 +2,9 @@
 import unittest
 import numpy as np
 from tests import test_workspace as fixture
-from capstone.context_chunks import build,TEXT_MODEL,CLOUD
-from capstone.index_integrity import require_text_indexes
-from capstone.library_service import LibraryError
+from mediamind.library.context_chunks import build,TEXT_MODEL,CLOUD
+from mediamind.library.index_integrity import require_text_indexes
+from mediamind.library.library_service import LibraryError
 
 class IntegrityTests(unittest.TestCase):
     setUp=fixture.WorkspaceTests.setUp

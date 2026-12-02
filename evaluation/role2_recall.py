@@ -1,7 +1,7 @@
 """Retrieval-only Recall@5 over independently labelled passage IDs; no agent calls."""
 import argparse,hashlib,json,statistics,time
 from pathlib import Path
-from capstone.library_service import Library
+from mediamind.library.library_service import Library
 
 def recall_at_5(retrieved,relevant):
     relevant=set(relevant)

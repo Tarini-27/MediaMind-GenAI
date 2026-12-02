@@ -1,6 +1,6 @@
 import pytest
-from capstone import local_state
-from capstone.library_service import Library
+from mediamind.agents import local_state
+from mediamind.library.library_service import Library
 from evaluation import library_fixtures
 
 

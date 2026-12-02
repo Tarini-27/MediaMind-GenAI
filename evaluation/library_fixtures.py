@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 import time
-from capstone.library_service import Library
+from mediamind.library.library_service import Library
 
 # Keyword-only search: synthetic sources have no embeddings or context chunks.
 CONFIG={'retrieval_mode':'bm25','max_results_per_source':3}
@@ -56,7 +56,7 @@ def add_source(lib,title,category,evidence,summary='',ingredients=(),steps=(),ke
               'ingredients':[{'name':n,'quantity':q,'evidence_ids':[pid(e)]} for n,q,e in ingredients],
               'steps':[{'text':next(r[5] for r in rows if r[0]==pid(e)),'evidence_ids':[pid(e)]} for e in steps],
               'key_points':[{'text':next(r[5] for r in rows if r[0]==pid(e)),'evidence_ids':[pid(e)]} for e in key_points]}
-    from capstone.source_documents import tables
+    from mediamind.library.source_documents import tables
     tables(lib)
     with lib.db() as db:
         db.execute('INSERT OR REPLACE INTO sources VALUES(?,?,?,?)',(sid,sid+'.txt',hashlib.sha256(json.dumps(rows).encode()).hexdigest(),

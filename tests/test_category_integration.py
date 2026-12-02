@@ -6,13 +6,14 @@ from pathlib import Path
 from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
-from capstone.api import api
-from capstone import role2_workspace as workspace,role2_handoff,sources
-from capstone.category_schemas import grounded_values,normalize,fingerprint
-from capstone.library_service import Library,LibraryError
-from capstone.source_documents import build,tables
-from capstone.mcp_servers import invoke
-from capstone.security import Budget
+from mediamind.api.app import api
+from mediamind.api import library as workspace
+from mediamind.agents import role2_handoff, sources
+from mediamind.library.category_schemas import grounded_values,normalize,fingerprint
+from mediamind.library.library_service import Library,LibraryError
+from mediamind.library.source_documents import build,tables
+from mediamind.agents.mcp_servers import invoke
+from mediamind.security.policy import Budget
 from tests.test_source_documents import prepared,store,model_payload
 
 
@@ -29,7 +30,7 @@ def extracted_custom(lib):
               'category_fields':{'place':{'value':'Kyoto','evidence_ids':['E1']},
                   'visible_places':{'value':['Osaka'],'evidence_ids':['E2']},
                   'duration':{'value':None,'evidence_ids':[]}}}
-    with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}):
+    with patch('mediamind.library.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}):
         assert build(lib,'travel','TEST_KEY')['method']=='model'
     return lib.category_schema('trips')
 
@@ -37,7 +38,7 @@ def extracted_custom(lib):
 def test_no_key_upgrade_preserves_previous_model_document(prepared):
     store(prepared,model_payload())
     with prepared.db() as db:before=dict(db.execute('SELECT * FROM source_documents').fetchone())
-    with patch('capstone.source_documents.OpenRouter.request',side_effect=AssertionError('No key should make no calls')):
+    with patch('mediamind.library.source_documents.OpenRouter.request',side_effect=AssertionError('No key should make no calls')):
         assert build(prepared,'recipe')['category_upgrade_required'] is True
     with prepared.db() as db:after=dict(db.execute('SELECT * FROM source_documents').fetchone())
     assert before==after and prepared.read_source('recipe')['ingredients']
@@ -46,7 +47,7 @@ def test_no_key_upgrade_preserves_previous_model_document(prepared):
 def test_schema_fields_reach_api_python_and_mcp_without_new_model_calls(prepared,monkeypatch):
     schema=extracted_custom(prepared)
     monkeypatch.setenv('CITATION_INDEX_DIR',str(prepared.directory))
-    with patch.object(workspace,'library',return_value=prepared),patch('capstone.source_documents.OpenRouter.request',side_effect=AssertionError('Read called model')):
+    with patch.object(workspace,'library',return_value=prepared),patch('mediamind.library.source_documents.OpenRouter.request',side_effect=AssertionError('Read called model')):
         client=TestClient(api)
         result=client.get('/api/sources/travel/document')
         assert result.status_code==200

@@ -11,11 +11,11 @@ import tempfile
 import time
 import uuid
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from capstone import local_state,storage,role2_handoff
-from capstone.graph import context,run_events,close_graph
-from capstone.library_service import Library
-from capstone.models import Models, PROMPT_VERSION
-from capstone.security import Budget, scrub
+from mediamind.agents import local_state, storage, role2_handoff
+from mediamind.agents.graph import context,run_events,close_graph
+from mediamind.library.library_service import Library
+from mediamind.agents.models import Models, PROMPT_VERSION
+from mediamind.security.policy import Budget, scrub
 from evaluation.library_fixtures import isolated_library, add_source
 
 ROOT=Path(__file__).parent

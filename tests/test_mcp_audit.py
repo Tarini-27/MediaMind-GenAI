@@ -5,11 +5,11 @@ import pytest
 from fastmcp import Client
 from jsonschema import Draft202012Validator
 from tests import test_workspace as fixtures
-from capstone.citation_search import CitationIndex
-from capstone.context_chunks import build
-from capstone.library_service import Library
-from capstone.mcp_servers import SERVERS,TOOLS_MAP,invoke
-from capstone.security import PERMISSIONS,Budget
+from mediamind.library.citation_search import CitationIndex
+from mediamind.library.context_chunks import build
+from mediamind.library.library_service import Library
+from mediamind.agents.mcp_servers import SERVERS,TOOLS_MAP,invoke
+from mediamind.security.policy import PERMISSIONS,Budget
 
 READ_TOOLS=[name for name,server in TOOLS_MAP.items() if server!='actions']
 INSPECTION=('inspect_source','get_frame','check_source_version')

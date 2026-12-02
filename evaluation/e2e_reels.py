@@ -11,11 +11,11 @@ import sys
 import time
 import uuid
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from capstone import local_state,storage
-from capstone.graph import context,run_events,close_graph
-from capstone.library_service import Library
-from capstone.models import PROMPT_VERSION
-from capstone.security import scrub
+from mediamind.agents import local_state, storage
+from mediamind.agents.graph import context,run_events,close_graph
+from mediamind.library.library_service import Library
+from mediamind.agents.models import PROMPT_VERSION
+from mediamind.security.policy import scrub
 from evaluation.run import CONDITIONS,write_line
 
 ROOT=Path(__file__).resolve().parents[1]

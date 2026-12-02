@@ -3,8 +3,8 @@ import argparse,json,os,statistics
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
-from capstone.library_service import Library
-from capstone.provider import OpenRouter
+from mediamind.library.library_service import Library
+from mediamind.provider import OpenRouter
 
 ROOT=Path(__file__).resolve().parents[1]
 

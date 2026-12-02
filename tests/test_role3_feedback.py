@@ -3,9 +3,9 @@ import json
 from unittest.mock import patch
 import pytest
 from tests.test_source_documents import prepared,model_payload,store
-from capstone.source_documents import build,validated,records
-from capstone.context_chunks import build as parent_build
-from capstone.source_compaction import compact_passages
+from mediamind.library.source_documents import build,validated,records
+from mediamind.library.context_chunks import build as parent_build
+from mediamind.library.source_compaction import compact_passages
 
 
 def test_descriptive_title_preserves_original_filename_and_evidence_version(prepared):
@@ -15,7 +15,7 @@ def test_descriptive_title_preserves_original_filename_and_evidence_version(prep
     response['category_fields']={f['name']:{'value':None,'evidence_ids':[]} for f in lib.category_schema('food')['fields']}
     for field in ('steps','key_points'):
         response[field]=[{'evidence_ids':p['evidence_ids']} for p in response[field]]
-    with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}):
+    with patch('mediamind.library.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}):
         build(lib,'recipe','TEST_KEY')
     row=next(r for r in lib.list_sources() if r['source_id']=='recipe')
     assert row['title']=='Rice and milk recipe'
@@ -49,7 +49,7 @@ def setup_search(lib):
 def test_reranker_failure_returns_hybrid_candidates_with_explicit_caveat(prepared):
     setup_search(prepared)
     hit={'id':'recipe:1','score':.02,'semantic_similarity':.9,'context':'Rice recipe.'}
-    with patch('capstone.retrieval_candidates.rank',return_value=[hit]),patch('capstone.grounded_reranker.order',side_effect=ValueError('provider unavailable')):
+    with patch('mediamind.library.retrieval_candidates.rank',return_value=[hit]),patch('mediamind.library.grounded_reranker.order',side_effect=ValueError('provider unavailable')):
         result=prepared.search_passages('Which ingredient?',rerank=True)
     assert [p.id for p in result.passages]==['recipe:1']
     assert any('unverified hybrid candidates' in w for w in result.warnings)
@@ -59,7 +59,7 @@ def test_reranker_failure_returns_hybrid_candidates_with_explicit_caveat(prepare
 def test_reranker_fallback_still_rejects_absent_specific_fields(prepared):
     setup_search(prepared)
     hit={'id':'recipe:1','score':.02,'semantic_similarity':.9,'context':'Rice recipe.'}
-    with patch('capstone.retrieval_candidates.rank',return_value=[hit]),patch('capstone.grounded_reranker.order',side_effect=ValueError('provider unavailable')):
+    with patch('mediamind.library.retrieval_candidates.rank',return_value=[hit]),patch('mediamind.library.grounded_reranker.order',side_effect=ValueError('provider unavailable')):
         result=prepared.search_passages('What is the Wi-Fi password?',rerank=True)
     assert result.passages==[]
 
@@ -68,10 +68,10 @@ def test_multi_source_cap_does_not_limit_single_source_results(prepared):
     setup_search(prepared);prepared.config['max_results_per_source']=1
     hits=[{'id':pid,'score':.03-i*.001,'semantic_similarity':.9,'context':'Source facts.'}
           for i,pid in enumerate(('recipe:1','recipe:2','travel:1'))]
-    with patch('capstone.retrieval_candidates.rank',return_value=hits):
+    with patch('mediamind.library.retrieval_candidates.rank',return_value=hits):
         result=prepared.search_passages('Facts',rerank=False)
     assert [p.id for p in result.passages]==['recipe:1','travel:1']
-    with patch('capstone.retrieval_candidates.rank',return_value=hits[:2]):
+    with patch('mediamind.library.retrieval_candidates.rank',return_value=hits[:2]):
         result=prepared.search_passages('Facts',rerank=False)
     assert len(result.passages)==2
 
