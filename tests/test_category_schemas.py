@@ -140,3 +140,16 @@ def test_all_custom_types_and_null_unknowns_are_validated():
     rows=[{'id':'p1','kind':'speech','text':'Kyoto April 2.5 3 false','details':'{}'}]
     checked,warnings=grounded_values(schema,items,rows)
     assert len(checked)==5 and not warnings
+
+
+def test_provider_schema_refs_have_no_sibling_keywords():
+    schema=normalize({'fields':[{'name':'place','description':'Place explicitly named in the source'}]})
+    spec=extraction_model(Extraction,schema).model_json_schema()
+    def check(node):
+        if isinstance(node,dict):
+            if '$ref' in node:assert set(node)=={'$ref'}
+            for value in node.values():check(value)
+        elif isinstance(node,list):
+            for value in node:check(value)
+    check(spec)
+    assert spec['$defs']['Value_place']['description']=='Place explicitly named in the source'

@@ -46,10 +46,13 @@ def extraction_model(base, schema):
     types = {'text':str,'number':float,'integer':int,'boolean':bool,'text_list':list[str]}
     definitions = {}
     for f in schema['fields']:
-        item = create_model('Value_'+f['name'], __config__=ConfigDict(extra='forbid', strict=True, allow_inf_nan=False),
-            value=(types[f['type']] | None, ...),
+        item = create_model('Value_'+f['name'], __doc__=f['description'] or None, __config__=ConfigDict(extra='forbid', strict=True, allow_inf_nan=False),
+            value=(types[f['type']] | None, Field(description=(
+                'Every string or text-list item must be a short contiguous EXACT QUOTE copied from one cited evidence text or its supplied English translation. Do not paraphrase, invent a label, combine excerpts or define unstated terms. Null means not explicitly supported.'
+                if f['type'] in ('text','text_list') else
+                'An explicit source value of the declared type; null when not stated.'))),
             evidence_ids=(list[str], Field(max_length=30)))
-        definitions[f['name']] = (item, Field(description=f['description']))
+        definitions[f['name']] = (item, ...)
     values = create_model('CategoryFields', __config__=ConfigDict(extra='forbid'), **definitions)
     return create_model('CategoryExtraction', __base__=base, category_fields=(values, ...))
 

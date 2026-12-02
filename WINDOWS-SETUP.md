@@ -52,7 +52,7 @@ the destination directory.
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
 ```
 
-The current patch was tested on macOS: 218 tests pass, including simulated Windows
+The current patch was tested on macOS: 219 tests pass, including simulated Windows
 file-locking and backend selection, plus real localhost HTTP/MCP tests. This is
 not a native Windows execution result. `.github/workflows/platform-tests.yml`
 runs the suite on Windows, macOS and Linux when pushed; it has not yet run for
