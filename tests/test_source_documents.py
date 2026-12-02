@@ -1,15 +1,14 @@
 """Whole-source handoff: grounding, filtering, versioning and Python/MCP parity."""
-import asyncio
 import hashlib
 import json
 from unittest.mock import patch
-from fastmcp import Client
 import pytest
 from capstone.library_service import Library, LibraryError
 from capstone import role2_handoff
+from capstone.mcp_servers import invoke
+from capstone.security import Budget
 from capstone.source_contract import WholeSource, SourcesData, SourceHeader
 from capstone.source_documents import build, tables, validated, records, materialize_selections
-from capstone.workspace_mcp import create_servers
 
 
 @pytest.fixture
@@ -143,25 +142,21 @@ def test_multilingual_evidence_supports_english_translation_without_changing_quo
     assert next(p for p in result['passages'] if p['id']=='recipe:2')['text']=='दूध घाला.'
 
 
-def test_python_and_mcp_contracts_match_and_errors_are_structured(prepared):
+def test_python_contracts_validate_and_agent_reads_quote_the_same_passages(prepared,monkeypatch):
     store(prepared,model_payload())
     with patch.object(role2_handoff,'Library',return_value=prepared):
         listing=role2_handoff.list_sources(category='food')
         direct=role2_handoff.read_source('recipe')
-    SourcesData.model_validate(listing)
+        with pytest.raises(LibraryError) as missing:role2_handoff.read_source('missing')
+    SourcesData.model_validate(listing);WholeSource.model_validate(direct)
     assert set(listing['sources'][0])==set(SourceHeader.model_fields)
-    async def run():
-        async with Client(create_servers(prepared)['knowledge']) as client:
-            specs={t.name:t for t in await client.list_tools()}
-            for name in ('list_sources','read_source'):
-                assert specs[name].annotations.readOnlyHint and specs[name].outputSchema
-            response=await client.call_tool('list_sources',{'category':'food'})
-            assert response.structured_content['data']==listing
-            response=await client.call_tool('read_source',{'source_id':'recipe'})
-            assert response.structured_content['data']==direct
-            response=await client.call_tool('read_source',{'source_id':'missing'})
-            assert response.structured_content['code']=='NOT_FOUND'
-    asyncio.run(run())
+    assert missing.value.code=='NOT_FOUND'
+    monkeypatch.setenv('CITATION_INDEX_DIR',str(prepared.directory))
+    read=invoke('read_sources',{'source_ids':['recipe','missing']},Budget(),'single')
+    originals={p['id']:p['text'] for p in direct['passages']}
+    quoted={p['id']:p['text'] for p in read['passages'] if p['kind']!='note_summary'}
+    assert quoted and all(originals[i]==text for i,text in quoted.items())
+    assert read['missing']==['missing']
 
 
 def test_selections_copy_original_quotes_and_reject_foreign_ids(prepared):

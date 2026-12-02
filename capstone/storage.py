@@ -29,8 +29,8 @@ def set_memory(key,value,consent=False):
     if not consent:raise ValueError('Explicit consent is required to store a preference.')
     if key=='answer_style' and value not in {'brief','detailed'}:raise ValueError('Choose brief or detailed.')
     if key=='preferred_category':
-        from .library_service import Library
-        if value not in Library().categories()+['all']:raise ValueError('Unsupported category.')
+        from .role2_handoff import categories
+        if value not in categories()+['all']:raise ValueError('Unsupported category.')
     with app.conn() as c:
         c.execute('INSERT OR REPLACE INTO preferences VALUES(?,?,?)',(key,json.dumps(value),time.time()+30*86400))
     return memory()
@@ -48,11 +48,11 @@ def publish(run_id,payload,approval_hash):
     if set(payload)-{'title','claims','unknowns'}:raise ValueError('Unexpected note fields.')
     # Recheck sources at commit, including content versions, so approval cannot
     # publish a claim whose original was removed or changed during the pause.
-    from . import sources
+    from .role2_handoff import get_passage, source_version
     for claim in payload.get('claims',[]):
         for citation in claim.get('citations',[]):
             # A summary is not a stored passage, so it is checked against its source's current version.
-            current=sources.version(citation.get('source_id','')) if citation.get('kind')=='note_summary' else (sources.passage(citation['id']) or {}).get('source_version')
+            current=source_version(citation.get('source_id','')) if citation.get('kind')=='note_summary' else (get_passage(citation['id']) or {}).get('source_version')
             if not current or current!=citation['source_version']:raise ValueError('Source changed. Generate and review a new note.')
     ident=uuid.uuid4().hex
     with app.conn() as c:

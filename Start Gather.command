@@ -7,7 +7,7 @@ fi
 if ! "$task_python" -c 'import fastapi,langgraph,fastmcp' 2>/dev/null; then
   print 'Install Python 3.12+, then run these commands in this folder:'
   print 'python3 -m venv .venv'
-  print '.venv/bin/python -m pip install -r requirements-semantic.txt'
+  print '.venv/bin/python -m pip install -r requirements.txt'
   read 'task_ack?Press Enter to close.'
   exit 1
 fi

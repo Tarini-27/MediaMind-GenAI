@@ -45,7 +45,7 @@ def test_authoritative_expiry_does_not_physically_expire_old_graph_snapshot(isol
 
 def test_existing_memory_api_deletes_both_preferences_and_graph_snapshot(isolated):
     from fastapi.testclient import TestClient
-    from capstone.role2_workspace import api
+    from capstone.api import api
     store=PersistentStore();client=TestClient(api);headers={'X-App-Request':'1'}
     refused=client.post('/api/memory',json={'key':'answer_style','value':'brief'},headers=headers)
     assert refused.status_code==400

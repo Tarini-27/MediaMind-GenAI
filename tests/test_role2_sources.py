@@ -1,6 +1,6 @@
 """Agent tools on Role 2's whole-source API, with the library replaced by a small fake."""
 import pytest
-from capstone import graph, library_service, role2_handoff, sources, storage
+from capstone import graph, role2_handoff, sources, storage
 from capstone.library_service import LibraryError
 from capstone.mcp_servers import invoke
 from capstone.security import Budget
@@ -38,8 +38,7 @@ class FakeLibrary:
 
 @pytest.fixture
 def role2(monkeypatch):
-    monkeypatch.setenv('SOURCE_BACKEND','role2')
-    monkeypatch.setattr(library_service,'Library',FakeLibrary)
+    monkeypatch.setattr(role2_handoff,'Library',FakeLibrary)
     monkeypatch.setattr(role2_handoff,'list_sources',lambda category='all',*a,**k:{'sources':[h for h in HEADERS if category in ('all',h['category'])]})
     def read_source(sid,defenses=True,compact=False):
         if sid!=CHICKEN:raise LibraryError('NOT_FOUND','Source not found.')
@@ -107,12 +106,11 @@ def test_read_passages_reach_the_model_without_repeating_their_source(role2):
 
 def test_single_agent_answers_from_list_and_read_when_search_fails(role2,monkeypatch,tmp_path):
     import uuid
-    import app
     from unittest.mock import patch
     from test_evaluation import scripted
     def unavailable(*a,**k):raise LibraryError('RERANK_UNAVAILABLE','Model reranking failed.',True)
     monkeypatch.setattr(role2_handoff,'retrieve',unavailable)
-    monkeypatch.setattr(app,'DATA',tmp_path);monkeypatch.setenv('GUARD_MODEL','');storage.init()
+    monkeypatch.setenv('GUARD_MODEL','');storage.init()
     seen=[]
     def respond(system,payload):
         obs=payload['observations'];seen.append(obs)
@@ -120,9 +118,9 @@ def test_single_agent_answers_from_list_and_read_when_search_fails(role2,monkeyp
         if not any('total_sources' in o for o in obs):return {'tool':'list_sources','arguments':{'category':'food'}}
         if not any('sources' in o for o in obs):return {'tool':'read_sources','arguments':{'source_ids':[CHICKEN]}}
         return {'claims':[{'text':'Take 500 g chicken thighs.','passage_ids':['e1']}],'unknowns':[]}
-    ctx=graph.context('test-not-a-real-key','test/model','openrouter')
+    ctx=graph.context('test-not-a-real-key','test/model')
     try:
-        with patch('capstone.models.urllib.request.urlopen',scripted(respond)):
+        with patch('capstone.provider.urllib.request.urlopen',scripted(respond)):
             result=list(graph.run_events(uuid.uuid4().hex,'How much chicken?',ctx,filters={},mode='single'))[-1]
     finally:graph.close_graph()
     assert seen[1]==[{'error':graph.SEARCH_FAILED+' (RERANK_UNAVAILABLE)'}]

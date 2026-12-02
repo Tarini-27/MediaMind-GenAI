@@ -1,4 +1,4 @@
-"""Run the full Gather app on localhost. Original app.py remains a minimal baseline."""
+"""Run the agent API on localhost."""
 import argparse
 import os
 from pathlib import Path
@@ -13,5 +13,4 @@ if __name__=='__main__':
     from dotenv import load_dotenv
     load_dotenv(root/'.env',override=False)
     os.environ.setdefault('HF_HOME',str(root/'data'/'models'))
-    os.environ.setdefault('RERANK_MODEL','cross-encoder/ms-marco-TinyBERT-L2-v2')
     uvicorn.run('capstone.api:api',host=args.host,port=args.port,log_level='warning',access_log=False)

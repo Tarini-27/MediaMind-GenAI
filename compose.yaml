@@ -13,27 +13,18 @@ services:
     ports: ["127.0.0.1:8765:8765"]
     environment:
       KNOWLEDGE_DATA_DIR: /data
-      QDRANT_URL: http://qdrant:6333
       MCP_KNOWLEDGE_URL: http://knowledge:8902/mcp
       MCP_VALIDATION_URL: http://validation:8903/mcp
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       AGENT_MODEL: ${AGENT_MODEL:-}
       GUARD_MODEL: ${GUARD_MODEL:-}
       GUARD_API_KEY: ${GUARD_API_KEY:-}
     volumes: ["gather-data:/data", "model-cache:/models"]
-    depends_on: [qdrant]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health')"]
       interval: 10s
       timeout: 4s
       retries: 12
-  media:
-    <<: *gather
-    command: ["python", "-m", "capstone.mcp_servers", "media", "--port", "8901"]
-    volumes: ["gather-data:/data:ro", "model-cache:/models"]
-    depends_on:
-      api: {condition: service_healthy}
   knowledge:
     <<: *gather
     command: ["python", "-m", "capstone.mcp_servers", "knowledge", "--port", "8902"]
@@ -52,9 +43,6 @@ services:
     volumes: ["gather-data:/data:ro"]
     depends_on:
       api: {condition: service_healthy}
-  qdrant:
-    image: qdrant/qdrant:v1.16.3
-    volumes: ["vectors:/qdrant/storage"]
   prometheus:
     image: prom/prometheus:v3.5.0
     command: ["--config.file=/etc/prometheus/prometheus.yml"]
@@ -73,6 +61,5 @@ services:
 volumes:
   gather-data:
   model-cache:
-  vectors:
   prometheus-data:
   grafana-data:

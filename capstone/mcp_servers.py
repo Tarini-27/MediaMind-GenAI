@@ -1,14 +1,16 @@
-"""Four typed FastMCP servers. No arbitrary URLs, paths, code or shell tools."""
+"""The project's three typed FastMCP servers over Role 2's library. No arbitrary URLs, paths, code or shell tools.
+Agents reach a tool only through their allow-list in security.PERMISSIONS."""
 import argparse
 import asyncio
 import json
 import os
+import sqlite3
 import time
+from functools import wraps
 from typing import Any
 from pydantic import BaseModel, Field
 from fastmcp import FastMCP, Client
-import app
-from . import sources, storage
+from . import role2_handoff, sources, storage
 from .security import TOOLS
 
 class ToolResult(BaseModel):
@@ -16,30 +18,33 @@ class ToolResult(BaseModel):
     data:dict[str,Any]=Field(default_factory=dict)
     error:str=''
     code:str=''
+    retryable:bool=False
 
-media=FastMCP('media-tools')
+def guarded(fn):
+    """Keep read-tool failures inside the ToolResult envelope instead of failing the MCP call."""
+    @wraps(fn)
+    def tool(*args,**kwargs):
+        try:return fn(*args,**kwargs)
+        except ValueError as ex:
+            # Role 2 errors carry a code such as RERANK_UNAVAILABLE; their messages are written for users.
+            code=getattr(ex,'code','')
+            return ToolResult(ok=False,error=str(ex) if code else 'Tool failed.',code=code or 'TOOL_ERROR',retryable=getattr(ex,'retryable',False))
+        except (sqlite3.OperationalError,TimeoutError,OSError):
+            return ToolResult(ok=False,error='Local media storage is temporarily unavailable.',code='STORAGE_UNAVAILABLE',retryable=True)
+    return tool
+
 knowledge=FastMCP('knowledge-search')
 validation=FastMCP('validation-engine')
 actions=FastMCP('notes-actions')
 READ={'readOnlyHint':True,'destructiveHint':False,'openWorldHint':False}
 WRITE={'readOnlyHint':False,'destructiveHint':False,'idempotentHint':True,'openWorldHint':False}
 
-@media.tool(annotations=READ)
-def inspect_source(source_id:str)->ToolResult:
-    """Read original media metadata and approved extraction, without performing analysis."""
-    row=app.get_job(source_id)
-    if not row or row['status']!='approved':return ToolResult(ok=False,error='Approved source not found.',code='NOT_FOUND')
-    return ToolResult(data={'source':app.public_job(row)})
-
 @knowledge.tool(annotations=READ)
+@guarded
 def search_passages(query:str,category:str='all',collection_id:str='',after:float=0,before:float=0,
                     defenses:bool=True,modality:str='multimodal',rerank:bool=True)->ToolResult:
     """Retrieve approved source evidence with passage IDs and saved dates."""
-    try:return ToolResult(data=sources.search(query,category,collection_id,after,before,defenses,modality,rerank))
-    except ValueError as ex:
-        # Role 2 errors carry a code such as RERANK_UNAVAILABLE; their messages are written for users.
-        code=getattr(ex,'code','')
-        return ToolResult(ok=False,error=str(ex) if code else 'Retrieval failed.',code=code or 'RETRIEVAL_ERROR')
+    return ToolResult(data=role2_handoff.retrieve(query,category,collection_id,after,before,defenses,modality,rerank))
 
 LIST_LIMIT=30
 READ_LIMIT=5
@@ -49,6 +54,7 @@ EVIDENCE_BUDGET=100
 KIND_ORDER={'spoken':0,'provided_text':0,'visible_text':1}
 
 @knowledge.tool(annotations=READ)
+@guarded
 def list_sources(category:str='all',collection_id:str='',after:float=0,before:float=0,
                  defenses:bool=True,modality:str='multimodal')->ToolResult:
     """List approved saved sources, newest first, each as one citable whole-source summary with its title and category."""
@@ -56,6 +62,7 @@ def list_sources(category:str='all',collection_id:str='',after:float=0,before:fl
     return ToolResult(data={'passages':items[:LIST_LIMIT],'total_sources':len(items),'truncated':len(items)>LIST_LIMIT})
 
 @knowledge.tool(annotations=READ)
+@guarded
 def read_sources(source_ids:list[str],category:str='all',collection_id:str='',after:float=0,before:float=0,
                  defenses:bool=True,modality:str='multimodal')->ToolResult:
     """Read up to five approved saved sources in full: summary, ingredients, steps and key points, each linked to citable evidence."""
@@ -85,12 +92,37 @@ def read_sources(source_ids:list[str],category:str='all',collection_id:str='',af
     return ToolResult(data={'sources':found,'passages':passages,'missing':missing})
 
 @knowledge.tool(annotations=READ)
+@guarded
 def get_passage(passage_id:str)->ToolResult:
     """Read one evidence passage by stable identifier."""
-    result=sources.passage(passage_id)
+    result=role2_handoff.get_passage(passage_id)
     return ToolResult(data={'passage':result}) if result else ToolResult(ok=False,error='Passage not found.',code='NOT_FOUND')
 
+@knowledge.tool(annotations=READ)
+@guarded
+def inspect_source(source_id:str)->ToolResult:
+    """Stored file record (filename, SHA-256, media metadata) and current version of one saved source."""
+    result=role2_handoff.inspect_source(source_id)
+    return ToolResult(data=result) if result else ToolResult(ok=False,error='Source not found.',code='NOT_FOUND')
+
+@knowledge.tool(annotations=READ)
+@guarded
+def get_frame(frame_id:str)->ToolResult:
+    """The PNG image behind a cited frame, re-extracted from the hash-checked original."""
+    result=role2_handoff.frame(frame_id)
+    return ToolResult(data=result) if result else ToolResult(ok=False,error='Frame not found.',code='NOT_FOUND')
+
 @validation.tool(annotations=READ)
+@guarded
+def check_source_version(source_id:str,source_version:str)->ToolResult:
+    """Whether a source still has the version recorded with its citation; code STALE_SOURCE when it changed."""
+    current=role2_handoff.source_version(source_id)
+    if current is None:return ToolResult(ok=False,error='Source not found.',code='NOT_FOUND')
+    matches=current==source_version
+    return ToolResult(data={'matches':matches,'current_version':current},code='' if matches else 'STALE_SOURCE')
+
+@validation.tool(annotations=READ)
+@guarded
 def verify_claims(claims:list[dict[str,Any]],allowed:list[dict[str,Any]])->ToolResult:
     """Check citation membership and exact quote support; semantic entailment requires model review."""
     by_id={p['id']:p for p in allowed};good=[];issues=[]
@@ -120,8 +152,10 @@ def publish_note(run_id:str,payload:dict[str,Any],approval_hash:str)->ToolResult
     try:return ToolResult(data=storage.publish(run_id,payload,approval_hash))
     except ValueError as ex:return ToolResult(ok=False,error=str(ex),code='STALE_APPROVAL')
 
-SERVERS={'media':media,'knowledge':knowledge,'validation':validation,'actions':actions}
-TOOLS_MAP={'search_passages':'knowledge','list_sources':'knowledge','read_sources':'knowledge','get_passage':'knowledge','verify_claims':'validation','publish_note':'actions'}
+SERVERS={'knowledge':knowledge,'validation':validation,'actions':actions}
+TOOLS_MAP={'search_passages':'knowledge','list_sources':'knowledge','read_sources':'knowledge','get_passage':'knowledge',
+           'inspect_source':'knowledge','get_frame':'knowledge',
+           'verify_claims':'validation','check_source_version':'validation','publish_note':'actions'}
 
 class ToolError(ValueError):
     """A tool answered with an error; budget and permission refusals stay plain ValueErrors."""

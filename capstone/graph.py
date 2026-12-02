@@ -14,8 +14,8 @@ from langgraph.runtime import Runtime
 from langgraph.types import interrupt, Command
 from langgraph.errors import GraphBubbleUp
 from langgraph.checkpoint.sqlite import SqliteSaver
-import app
-from . import storage, retrieval, sources, grants
+from . import storage, sources, grants, local_state, role2_handoff
+from .citation_search import content_tokens
 from .models import Models, PROMPT_VERSION
 from .security import Budget, INJECTION, scrub
 from .mcp_servers import invoke, ToolError
@@ -63,8 +63,6 @@ class Context:
     modality:str='multimodal'
     rerank:bool=True
     lessons_enabled:bool=True
-    embedding_key:str=''
-    semantic:bool=False
 
 
 def tool(runtime,agent,name,args):return invoke(name,args,runtime.context.budget,agent)
@@ -98,7 +96,7 @@ def tool_choice():
             'What is saved of a kind, or what several saved items contain (recipes and ingredients, exercises, places): list_sources, then read_sources '
             'with every matching source_id (at most 5 per call; call again for more). A plan, recommendation or combination (itinerary, meal plan, '
             'workout week): list_sources, then read_sources for the sources you will build on. list_sources takes {"category":"..."}: "all" or one of '
-            +', '.join(sources.categories())+'. When the question names a kind, pass the matching category (recipes: food, workouts: fitness, places and trips: travel); '
+            +', '.join(role2_handoff.categories())+'. When the question names a kind, pass the matching category (recipes: food, workouts: fitness, places and trips: travel); '
             'categories are assigned automatically, so if a narrowed list looks incomplete, list again with "all" and judge membership from titles and summaries. '
             'Include only sources that match the question. If a search returns only one source for a question about several, list_sources next. ')
 LISTING=('When listing, include every matching source, one claim per source: its title and a one-sentence summary citing its summary, or the requested '
@@ -141,12 +139,15 @@ def answer_problem(claims,available):
         return READ_DETAILS+' Return '+json.dumps({'tool':'read_sources','arguments':{'source_ids':sorted(cited)}})
     return ''
 
+MEDIA_WORDS={'recipe','recipes','video','videos','reel','reels','clip','clips','post','posts','saved','save','need','needs','require','requires'}
+def title_words(text):return [t for t in content_tokens(text) if t not in MEDIA_WORDS]
+
 def ambiguous_reference(question,titles):
     """Saved sources a question could equally mean: those whose titles contain every distinctive question word that names any source.
     Words common across the library (such as "recipe") are ignored, so "the chicken one" can match two sources but "butter chicken" one."""
-    words={sid:set(app.tokens(title)) for sid,title in titles.items()}
+    words={sid:set(title_words(title)) for sid,title in titles.items()}
     frequency=Counter(w for ws in words.values() for w in ws)
-    distinctive=[w for w in dict.fromkeys(app.tokens(question)) if 0<frequency.get(w,0)<=max(2,len(titles)//10)]
+    distinctive=[w for w in dict.fromkeys(title_words(question)) if 0<frequency.get(w,0)<=max(2,len(titles)//10)]
     matches=[sid for sid,ws in words.items() if distinctive and all(w in ws for w in distinctive)]
     return matches if len(matches)>1 else []
 
@@ -157,25 +158,6 @@ def for_model(observation):
     fields=('id','source_id','title','text','kind','timestamp')
     slim=lambda p:{f:p.get(f) for f in fields if not (f in ('source_id','title') and p.get('source_id') in read)}
     return {k:([slim(p) for p in v] if k=='passages' else slim(v) if k=='passage' and isinstance(v,dict) else v) for k,v in observation.items()}
-
-def semantic_search(runtime,agent,query,args):
-    """Keyword plus meaning-based search shared by C1 and C2; the embedding key stays out of tools and traces."""
-    ctx=runtime.context
-    filters={'category':args.get('category','all'),'collection_id':args.get('collection_id',''),'after':args.get('after',0),
-             'before':args.get('before',0),'defenses':args.get('defenses',ctx.defenses),'modality':args.get('modality',ctx.modality),
-             'rerank':args.get('rerank',ctx.rerank)}
-    entry=ctx.budget.tool(agent,'search_passages',{'query':query,**filters,'semantic':True})
-    entry['ok']=False;started=time.monotonic()
-    try:
-        result=retrieval.retrieve(query,**filters,key=ctx.embedding_key,semantic=True,model=ctx.models.model if ctx.models.provider=='gemini' else None,
-            relevance_checker=lambda q,candidates,key,model:app.semantic_matches(q,candidates,key,model,generate=ctx.models.json))
-        entry['ok']=True;entry['result']={'passage_ids':[p['id'] for p in result['passages']],'mode':result['mode']}
-        return result
-    finally:entry['latency_ms']=round((time.monotonic()-started)*1000)
-
-def search_tool(runtime,agent,args):
-    # Gemini vectors exist only in the legacy store; Role 2's search already combines keyword and meaning-based ranking.
-    return semantic_search(runtime,agent,args['query'],args) if runtime.context.semantic and sources.legacy() else tool(runtime,agent,'search_passages',args)
 
 
 def supervisor(s:State,runtime:Runtime[Context]):
@@ -230,10 +212,6 @@ def retriever(s:State,runtime:Runtime[Context]):
         passages.extend(p for p in extra['passages'] if p['id'] not in known)
         warnings.extend(extra['warnings'])
     passages=passages[:12]
-    if ctx.semantic and sources.legacy():
-        # Embedding credentials stay in runtime; never send them to MCP servers.
-        semantic=semantic_search(runtime,'retriever',query,args)
-        passages=semantic['passages'];warnings=semantic['warnings']
     # A bounded ReAct refinement: observe tool results, then choose one revised
     # query. The tool schema and policy stay fixed regardless of model output.
     if s['attempt']==0 and ctx.models.enabled and s.get('mode')=='team':
@@ -251,7 +229,7 @@ def retriever(s:State,runtime:Runtime[Context]):
             alternative=str(revised.get('query',''))[:1000]
             if name=='list_sources' and not listed:
                 wanted=str(revised.get('category','all'))
-                category=scope['category'] if scope['category'] not in ('','all') else wanted if wanted in sources.categories() else 'all'
+                category=scope['category'] if scope['category'] not in ('','all') else wanted if wanted in role2_handoff.categories() else 'all'
                 result=tool(runtime,'retriever','list_sources',{**scope,'category':category});listed=True
             elif name=='read_sources':
                 seen={p['source_id'] for p in passages+sourced}
@@ -351,7 +329,7 @@ def single_agent(s:State,runtime:Runtime[Context]):
     unknowns=[]
     search={**s.get('filters',{}),'defenses':ctx.defenses,'modality':ctx.modality,'rerank':ctx.rerank}
     if not ctx.models.enabled:
-        found=search_tool(runtime,'single',{'query':s['query'],**search})
+        found=tool(runtime,'single','search_passages',{'query':s['query'],**search})
         available=found['passages']
         claims=[{'text':p['text'],'passage_ids':[p['id']]} for p in available[:4]]
     else:
@@ -427,7 +405,7 @@ def single_agent(s:State,runtime:Runtime[Context]):
             elif name=='list_sources':
                 wanted=str(args.get('category','all'))
                 # A category set by the user's filters always wins over the model's choice.
-                category=search.get('category','all') if search.get('category','all') not in ('','all') else wanted if wanted in sources.categories() else 'all'
+                category=search.get('category','all') if search.get('category','all') not in ('','all') else wanted if wanted in role2_handoff.categories() else 'all'
                 if category in listed:
                     reject('You already have this list; call read_sources for the sources you need, or answer.',action);continue
                 listed.add(category)
@@ -442,7 +420,7 @@ def single_agent(s:State,runtime:Runtime[Context]):
                 if pid not in {p['id'] for p in available if p.get('kind')!='note_summary'}:
                     reject('Read only passages returned by this scoped search.',action);continue
                 args={'passage_id':pid}
-            try:observation=search_tool(runtime,'single',args) if name=='search_passages' else tool(runtime,'single',name,args)
+            try:observation=tool(runtime,'single',name,args)
             except ToolError as ex:
                 # Listing and reading need no ranking model, so a failed search need not end the question.
                 if name!='search_passages':raise
@@ -553,7 +531,7 @@ def close_graph():
 
 def get_graph():
     global _graph,_graph_path,_graph_connection
-    path=str(app.DATA/'agents.sqlite3')
+    local_state.init();path=str(local_state.DATA/'agents.sqlite3')
     with _init_lock:
         if _graph is None or _graph_path!=path:
             close_graph()
@@ -568,9 +546,9 @@ def get_graph():
     return _graph
 
 
-def context(key='',model='',provider='gemini',**kwargs):
+def context(key='',model='',**kwargs):
     budget=Budget()
-    return Context(models=Models(key,model,provider,budget),budget=budget,**kwargs)
+    return Context(models=Models(key,model,budget),budget=budget,**kwargs)
 
 
 def run_events(run_id,question='',ctx=None,resume=None,**options):

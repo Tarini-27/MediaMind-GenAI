@@ -1,9 +1,10 @@
-"""Import-first Role 2 workspace. Media uploads stream to disk without a size cap."""
+"""Role 2 workspace routes, mounted by capstone.api: uploads, processing, library and evidence inspection.
+Media uploads stream to disk without a size cap."""
 import asyncio,hashlib,json,mimetypes,os,threading,time,uuid
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
-from fastapi import FastAPI,Request
+from fastapi import APIRouter,Request
 from fastapi.responses import FileResponse,JSONResponse
 from . import dense_media as dense
 from .library_service import Library,LibraryError
@@ -20,6 +21,10 @@ def update(lib,sid,status,error=''):
         if status=='queued':db.execute('DELETE FROM workspace_progress WHERE source_id=?',(sid,))
         elif status=='ready':db.execute('INSERT OR REPLACE INTO workspace_progress VALUES(?,?)',(sid,json.dumps({'stage':'Ready for retrieval','step':6,'steps':6,'completed':1,'total':1})))
         db.execute('UPDATE workspace_uploads SET status=?,error=? WHERE source_id=?',(status,error,sid))
+
+def connection_key():
+    """The key entered in Model connection, else OPENROUTER_API_KEY; shared by media processing and the agents."""
+    return _key or os.environ.get('OPENROUTER_API_KEY','')
 
 def processing_paused(lib):return (lib.directory/'PROCESSING_PAUSED').exists()
 
@@ -55,7 +60,7 @@ def worker():
             payload={'stage':text,'step':step,'steps':6,'completed':completed,'total':total}
             with lib.db() as db:
                 db.execute('INSERT OR REPLACE INTO workspace_progress VALUES(?,?)',(sid,json.dumps(payload)))
-        key=_key or os.environ.get('OPENROUTER_API_KEY','')
+        key=connection_key()
         try:prepare(lib,sid,key,phase);update(lib,sid,'ready')
         except LibraryError as e:update(lib,sid,'needs_key' if e.code=='KEY_REQUIRED' else 'failed',str(e))
         except Exception as e:
@@ -63,7 +68,7 @@ def worker():
             update(lib,sid,'failed',message[:500])
 
 @asynccontextmanager
-async def lifespan(app):
+async def media_workers():
     global _threads
     lib=library();lib.adopt_existing()
     with lib.db() as db:
@@ -75,38 +80,21 @@ async def lifespan(app):
     _stop.set();_wake.set()
     for thread in _threads:thread.join(timeout=1)
 
-api=FastAPI(title='MediaMind Role 2',version='1.0',lifespan=lifespan)
+router=APIRouter()
 
-@api.middleware('http')
-async def local_boundary(request,call_next):
-    if request.url.hostname not in {'127.0.0.1','localhost','testserver'}:return JSONResponse({'error':'Local workspace only.'},403)
-    if request.headers.get('origin') and request.headers['origin']!=str(request.base_url).rstrip('/'):
-        return JSONResponse({'error':'Cross-origin request rejected.'},403)
-    if request.method in ('POST','PUT','DELETE') and request.headers.get('x-app-request')!='1':
-        return JSONResponse({'error':'Application request header required.'},403)
-    # No body buffering and no Content-Length ceiling: media PUTs stay streamed.
-    response=await call_next(request)
-    response.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
-        'Content-Security-Policy':"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'"})
-    return response
-
-@api.exception_handler(LibraryError)
 async def library_error(request,error):
     return JSONResponse({'error':str(error),'code':error.code,'retryable':error.retryable},404 if error.code=='NOT_FOUND' else 403 if error.code=='PERMISSION_DENIED' else 400)
 
-@api.get('/')
+@router.get('/')
 def home():return FileResponse(STATIC/'role2-workspace.html')
 
-@api.get('/role2-workspace.js')
+@router.get('/role2-workspace.js')
 def script():return FileResponse(STATIC/'role2-workspace.js',media_type='application/javascript')
 
-@api.get('/role2-workspace.css')
+@router.get('/role2-workspace.css')
 def css():return FileResponse(STATIC/'role2-workspace.css',media_type='text/css')
 
-@api.get('/health')
-def health():return {'status':'ok','workspace':'role2','upload_size_cap':None}
-
-@api.get('/api/state')
+@router.get('/api/state')
 def state():
     lib=library()
     with lib.db() as db:
@@ -129,9 +117,9 @@ def state():
             except (OSError,ValueError):pass
         source['duration_seconds']=duration;source['media_type']=details.get('media_type');source['timing']=summary(lib,sid)
     return {'sources':sources,'uploads':uploads,'collections':collections,'categories':lib.categories(),
-        'connected':bool(_key or os.environ.get('OPENROUTER_API_KEY')),'upload_size_cap':None,'processing_paused':processing_paused(lib),'max_upload_files':3,'media_processing_workers':3,'global_visual_requests':4}
+        'connected':bool(connection_key()),'upload_size_cap':None,'processing_paused':processing_paused(lib),'max_upload_files':3,'media_processing_workers':3,'global_visual_requests':4}
 
-@api.post('/api/connection')
+@router.post('/api/connection')
 def connection(d:dict):
     global _key
     value=d.get('api_key','')
@@ -140,10 +128,10 @@ def connection(d:dict):
     library()._embedding_key=_key
     return {'connected':bool(_key)}
 
-@api.post('/api/collections')
+@router.post('/api/collections')
 def create_collection(d:dict):return {'id':library().collection(d.get('name',''))}
 
-@api.post('/api/uploads')
+@router.post('/api/uploads')
 def begin_upload(d:dict):
     lib=library();require_processing(lib);filename=Path(str(d.get('filename',''))).name[:250]
     if not filename:raise LibraryError('INVALID_INPUT','Filename required.')
@@ -159,7 +147,7 @@ def begin_upload(d:dict):
              d.get('language') if d.get('language') in ('auto','en','hi','mr') else 'auto','uploading',time.time()))
     return {'upload_id':ident}
 
-@api.put('/api/uploads/{ident}/content')
+@router.put('/api/uploads/{ident}/content')
 async def upload_content(ident:str,request:Request):
     lib=library();require_processing(lib)
     with lib.db() as db:row=db.execute('SELECT * FROM workspace_uploads WHERE id=?',(ident,)).fetchone()
@@ -209,7 +197,7 @@ async def upload_content(ident:str,request:Request):
         if isinstance(error,OSError):raise LibraryError('UPLOAD_IO_ERROR','Could not write the upload; check available disk space.',True) from None
         raise
 
-@api.post('/api/sources/{sid}/retry')
+@router.post('/api/sources/{sid}/retry')
 def retry(sid:str):
     lib=library();require_processing(lib)
     with lib.db() as db:
@@ -223,7 +211,7 @@ def retry(sid:str):
         db.execute("UPDATE workspace_uploads SET status='queued',error='' WHERE source_id=?",(sid,))
     _wake.set();return {'queued':True}
 
-@api.get('/media/{sid}')
+@router.get('/media/{sid}')
 def media(sid:str):
     lib=library()
     if not lib.entry(sid):raise LibraryError('NOT_FOUND','Source not found.')
@@ -231,14 +219,14 @@ def media(sid:str):
     if not path.is_file():raise LibraryError('NOT_FOUND','Source file missing.')
     return FileResponse(path,media_type=source['metadata'].get('mime') or mimetypes.guess_type(path.name)[0])
 
-@api.post('/api/search_passages')
+@router.post('/api/search_passages')
 def search(d:dict):
     from .passage_contract import SearchResult
     fields={k:d[k] for k in ('query','category','collection_id','after','before','defenses','modality','rerank') if k in d}
     fields.setdefault('query','')
     return SearchResult(data=library().search_passages(**fields))
 
-@api.get('/api/passages/{pid:path}')
+@router.get('/api/passages/{pid:path}')
 def passage(pid:str):
     from .passage_contract import PassageResult,PassageData
     result=library().passage(pid)
@@ -246,7 +234,7 @@ def passage(pid:str):
     return PassageResult(data=PassageData(passage=result))
 
 
-@api.get('/api/sources/{sid}/evidence')
+@router.get('/api/sources/{sid}/evidence')
 def inspect_evidence(sid:str,offset:int=0,kind:str='all'):
     lib=library();entry=lib.entry(sid)
     if not entry:raise LibraryError('NOT_FOUND','Source not found.')
@@ -267,7 +255,7 @@ def inspect_evidence(sid:str,offset:int=0,kind:str='all'):
         'source_version':lib.version(sid),'media_url':'/media/'+sid,'counts':counts,'recorded_frames':frame_count,
         'visual_embedding_count':visual_vectors,'text_embedding_models':models,'passages':rows,'total':total,'offset':offset,'limit':50}
 
-@api.get('/api/sources/{sid}/chunks')
+@router.get('/api/sources/{sid}/chunks')
 def source_chunks(sid:str):
     lib=library()
     if not lib.entry(sid):raise LibraryError('NOT_FOUND','Source not found.')
@@ -282,7 +270,7 @@ def source_chunks(sid:str):
     return {'source_id':sid,'chunks':rows,'count':len(rows),'citation_policy':'Parent chunks help rank original evidence; original passage IDs remain the citations.'}
 
 
-@api.post('/api/sources/{sid}/delete')
+@router.post('/api/sources/{sid}/delete')
 def delete_media(sid:str):
     lib=library()
     if not lib.entry(sid):raise LibraryError('NOT_FOUND','Source not found.')
@@ -292,19 +280,19 @@ def delete_media(sid:str):
     return {**result,'removed':True,'original_retained':True}
 
 
-@api.post('/api/categories')
+@router.post('/api/categories')
 def create_category(d:dict):
     name=library().add_category(d.get('name'))
     return {'category':name,'categories':library().categories()}
 
 
-@api.get('/api/memory')
+@router.get('/api/memory')
 def read_memory():
     from . import storage
     storage.init()
     return {'preferences':storage.memory()}
 
-@api.post('/api/memory')
+@router.post('/api/memory')
 def write_memory(d:dict):
     from . import storage
     from .memory import PersistentStore

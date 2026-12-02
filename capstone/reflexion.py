@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import app
 from . import local_state, storage
 from .models import Models
 from .security import Budget
@@ -24,9 +23,9 @@ def main():
     proposal=sub.add_parser('reflect');proposal.add_argument('record',type=Path);proposal.add_argument('--model',required=True)
     review=sub.add_parser('review');review.add_argument('id');review.add_argument('--decision',choices=['approve','reject'],required=True);review.add_argument('--reason',required=True)
     args=parser.parse_args()
-    app.init();storage.init()
+    storage.init()
     if args.operation=='reflect':
-        model=Models(os.environ.get('OPENROUTER_API_KEY',''),args.model,'openrouter',Budget())
+        model=Models(os.environ.get('OPENROUTER_API_KEY',''),args.model,Budget())
         print(reflect(json.loads(args.record.read_text()),model))
     elif args.operation=='list':
         with local_state.conn() as c:print(json.dumps([dict(r) for r in c.execute('SELECT * FROM lessons ORDER BY created')],indent=2))

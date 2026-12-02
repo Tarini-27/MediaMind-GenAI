@@ -1,7 +1,13 @@
-"""Role 3 Python entry point: same service and data as knowledge MCP, no agent logic."""
-from .library_service import Library
+"""Role 3's only entry point into Role 2's library: same service and data as knowledge MCP, no agent logic."""
+from .library_service import Library, LibraryError
 from .passage_contract import Passage
 from .source_contract import SourceHeader
+
+def categories():return Library().categories()
+
+def allowed(category='all',collection_id='',after=0,before=0):
+    """IDs of sources that finished preparation and match the filters."""
+    return Library().allowed(category,collection_id,after,before)
 
 def retrieve(query,category='all',collection_id='',after=0,before=0,defenses=True,modality='multimodal',rerank=True):
     return Library().search_passages(query,category,collection_id,after,before,defenses,modality,rerank).model_dump()
@@ -17,6 +23,20 @@ def citation_payload(passage):
 def source_version(source_id):
     lib=Library()
     return lib.version(source_id) if lib.entry(source_id) else None
+
+def inspect_source(source_id):
+    """Stored file record and current version, or None for a missing or removed source."""
+    lib=Library()
+    if not lib.entry(source_id):return None
+    return {'source':lib.index.source(source_id),'source_version':lib.version(source_id)}
+
+def frame(frame_id):
+    """The PNG behind a cited frame, re-read from the hash-checked original; None if the frame or its source is gone."""
+    lib=Library();evidence=lib.index.evidence(frame_id)
+    if not evidence or not lib.entry(evidence['source_id']):return None
+    try:return lib.index.frame_image(frame_id)
+    except LibraryError:raise
+    except ValueError:raise LibraryError('FRAME_NOT_AVAILABLE','Cited frame cannot be reproduced.') from None
 
 def list_sources(category='all',collection_id='',after=0,before=0,defenses=True):
     """All matching non-deleted source headers, newest first; no model calls."""

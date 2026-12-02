@@ -32,29 +32,27 @@ cache-write issues observed in this OneDrive workspace.
 
 ## Credentials and media
 
-Start without credentials to explore the interface and synthetic demo notes.
-Use **Model connection** to supply your own provider credentials, or copy
-`.env.example` to `.env` and fill it locally. An OpenRouter key and an accessible
-model ID are needed for generated text-agent answers. Media extraction and
-embeddings currently require Gemini access separately. No live paid model calls
-are part of environment installation.
+All model calls use OpenRouter. Copy `.env.example` to `.env` and set
+`OPENROUTER_API_KEY` (and optionally `AGENT_MODEL`) locally; a key can also be
+entered in **Model connection**, but agent retrieval only reads the `.env` key
+(see README, Known limits). No live paid model calls are part of installation.
 
-The GitHub upload excludes the 50-video bundle. Copy the separately shared
-`imports/reels-50` folder, including its manifest and posters, into this project,
-or upload your own videos through the app. Do not interpret an empty feed as
-a failed dependency installation. The reranker model downloads on first use.
+Media is not bundled. Speech transcription uses `mlx-whisper`, which only runs
+on Apple Silicon, and Role 2's pipeline runs it for every upload. From the code,
+preparing uploads on Windows is expected to fail at the transcription step; this
+has not been tested. Asking questions against an existing library prepared on a
+Mac does not need it.
 
 ## Dependencies
 
-Use the project's `requirements-semantic.txt` for the full local Python setup.
-CPU-only PyTorch is sufficient. Dependency versions actually installed locally
-are captured in the ignored `requirements-windows.local.txt` file when setup
-finishes. The supplied lock files describe another machine's tested environment.
+Install `requirements.txt`, the single dependency list; the whisper packages
+are skipped on Windows by a platform marker. CPU-only PyTorch is sufficient.
+`constraints-tested.txt` records Role 2's tested versions. Versions actually
+installed locally are captured in the ignored `requirements-windows.local.txt`.
 
-There is no npm build step: the UI is plain HTML/CSS/JavaScript. The local Python
-app supports in-process MCP and a local Qdrant store. Docker Desktop is optional
-for local development; it is needed to run the separate Compose deployment with
-Prometheus/Grafana. No local-runtime FFmpeg invocation was found in the source.
+There is no npm build step: the current page is Role 2's plain HTML/CSS/JavaScript
+workspace. MCP runs in process. Docker Desktop is optional for local development;
+it is needed to run the Compose deployment with Prometheus/Grafana.
 
 The new `.gitignore` excludes `.venv`, credentials, imported media and runtime data.
 Editor configuration, launchers and this guide are reviewable uncommitted files.
@@ -65,21 +63,20 @@ each transaction and release the graph checkpointer on shutdown or replacement.
 Agent tests explicitly release the checkpointer before removing their fixtures.
 These source/test changes are also uncommitted for team review.
 
-## Verified on 22 November 2026
+## Verified on 2 December 2026
 
-- Source checkout: `bf80098` (`initial commit`) plus the local setup/cleanup changes.
 - Python 3.12.10; CPU-only PyTorch 2.15.0+cpu.
-- `pip check`: no broken requirements.
-- Core and semantic-search package imports: passed.
-- Existing suite: **62 passed in 55.92 seconds**, with optional pytest caching disabled.
-- Real subprocess startup: `/health`, `/`, `/assistant.js` and `/metrics` passed.
-- Cursor's Python and debugger extensions were already installed; project opened.
-- No live model API requests, credentials or demo video bundle were needed for these checks.
-- The smoke-test server was stopped after verification; use the launcher to start your session.
+- `pip check`: no broken requirements. A dry-run install of `requirements.txt`
+  found nothing missing.
+- Suite: **152 passed**, with optional pytest caching disabled. The app is
+  exercised in process through FastAPI's test client, including `/`, `/health`,
+  the Role 2 routes and the media-worker startup.
+- A real `start.py` subprocess was not started for this check.
 
 ## Role 3 starting points
 
-Read `capstone/graph.py`, `capstone/models.py`, `capstone/reflexion.py`,
-`capstone/grants.py`, `tests/test_capstone.py`, and `evaluation/README.md`.
+Read `capstone/graph.py`, `capstone/models.py`, `capstone/role2_handoff.py`,
+`capstone/mcp_servers.py`, `capstone/reflexion.py`, `capstone/grants.py`,
+`tests/test_capstone.py`, and `evaluation/README.md`.
 Reproduce the baseline before changing behaviour. Keep held-out evaluation
 cases with Role 1.
