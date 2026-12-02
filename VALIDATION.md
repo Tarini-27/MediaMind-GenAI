@@ -1,40 +1,125 @@
-# Validation — agentic Gather upgrade
+# Validation
 
-Verified locally on 3 November 2026.
+Integration fixes checked on 2 December 2026 against branch `role2-integration`,
+base commit `54fa4d1`. Includes all six integration fixes plus built-in and custom category schemas.
 
-- 56 tests pass: the original 27 workflow tests plus 29 additional search/agent/backend tests. Provider generation is mocked; graph execution, MCP protocol and local Qdrant are real.
-- Browser walkthrough: streamed source excerpts, citation opening, exact-note approval, title edit and new approval, notebook write, restored conversation, opt-in preferences, deletion and responsive layout. No live generation calls were made.
-- Browser video test: an actual local Wikimedia clip opens at an authored 00:05 QA annotation. This tests seeking, not model timestamp accuracy.
-- Cross-encoder weights downloaded and exercised with real inference. Synthetic development retrieval completed with/without reranking; this is a harness smoke result, not evidence of a quality improvement.
-- Qdrant test verifies vectors from sources outside the current live source set cannot enter results.
-- A real HTTP FastMCP read server was started and queried in the integration test.
-- A paused approval survived graph/checkpointer reconstruction. Old hashes and changed/deleted sources cannot publish a notebook note.
-- Synthetic red-team mechanics: 30 attacks and 20 clean cases each with defenses off/on. No-key outputs test routing/controls only; zero marker successes are not a security result.
-- Docker Compose configuration parses. Docker's daemon was not running, so a container build/start, Grafana dashboard and fired Prometheus alert have not been verified. The alert smoke script is provided for a running deployment.
-- All media/notes/collections present at upgrade were preserved; a SQLite backup was made before starting the new app. No live key from conversation history was used.
+## Verified for this patch
 
-## Accuracy and course evidence still pending
+- macOS 26.7.3 / Apple Silicon, Python 3.12.14, FastAPI 0.162.0:
+  **219 tests pass** with `python -m pytest tests -q -p no:cacheprovider`.
+- `pip check`: no broken requirements. `git diff --check`: clean.
+- All prior integrated tests remain passing: graph execution, checkpoints,
+  approvals, storage, MCP schemas/errors and existing media ingestion contracts.
+- New regressions cover Windows/Linux/Intel Mac CPU backend selection, Apple
+  Silicon MLX selection/fallback, normalized words/timestamps, image/no-audio
+  skipping before ASR imports, and dependency markers for each platform.
+- A Windows-style file-lock test refuses replacement while either SQLite handle
+  remains open. Import closes both handles; invalid snapshots leave the existing
+  destination intact and clean temporary files. URI paths with spaces and `#`
+  are covered.
+- UI key rotation reaches fresh `Library()` instances, embedding retrieval and
+  reranking. A chat request's key is scoped/reset. A real separate HTTP MCP
+  process receives the key in a header; it is absent from tool args and traces.
+- One-, two- and three-passage libraries return common keyword matches, while
+  unrelated and stopword-only queries remain empty. BM25 weighting is shared
+  between the production/context/reference paths.
+- `docker compose config --quiet` passes; MCP data mounts are writable for WAL,
+  migrations and query caches. The root filesystem stays read-only.
+- An isolated `start.py` process serves health, workspace, existing sample sources
+  and a keyword search over real HTTP without paid model calls.
 
-Live multimodal extraction, generated conversation/comparison quality, long-term preference usefulness, guard classifier performance, independent judge calibration and held-out experimental comparisons still require real runs. Synthetic fixtures are unreviewed. Obtain human labels and faculty agreement on signature challenges. An agent's own verifier does not establish semantic truth.
+## Not verified here
 
-Approximate model timestamps are not word-aligned transcripts. Cross-encoder first use loads model weights and can take several seconds. Semantic vectors must be built for approved sources; otherwise the UI reports fallback. Gemini media/embeddings and the selected text-agent provider require available quota.
+- Native Windows CI for commit `e3d4770` passed all 218 tests, and Linux passed.
+  The additional live-schema correction has 219 local macOS tests; its updated
+  CI will run after push. Native Intel Mac execution has not been checked.
+- Windows/Intel Mac live ASR inference. Unit tests mock ASR; the reels smoke run
+  exercises actual Apple Silicon MLX transcription and real provider calls.
+  These smoke checks do not establish general answer quality.
+- Docker image build/startup. Docker Desktop is installed and running, but image
+  building was blocked by the host's administrator-enforced NVIDIA organization
+  sign-in requirement. No image/container success is claimed.
+- Live C1/C2 quality, held-out comparisons, judge calibration and guard-classifier
+  performance still need independently reviewed evaluation.
 
-Conversation checkpoints can retain prior evidence and preferences until **New chat** deletes that chat. Read the memory policy before a pilot. The app has no multi-user authentication and must remain local.
+## Decisions for Role 3
 
-Full mappings and limitations are in `docs/GUIDE_CHECKLIST.md`, `docs/ARCHITECTURE.md`, `docs/THREAT_MODEL.md` and `docs/MEMORY_POLICY.md`. Evaluation instructions are in `evaluation/README.md`.
+1. MLX on Apple Silicon; faster-whisper CPU/int8 elsewhere. ASR is skipped for
+   images/no-audio media, and multilingual transcript JSON is explicitly UTF-8.
+2. Memory-only UI key plus request-scoped override; remote MCP receives the key
+   in a dedicated internal header, never tool arguments/checkpoints.
+3. Explicitly close both import database connections before atomic replacement.
+4. Positive Robertson BM25 IDF for tiny and large corpora; no unrelated zero-score
+   matches are introduced.
+5. One production context ranker (`retrieval_candidates.rank`); parent-chunk
+   reference ranker retained only for ablation tests/evaluation. Obsolete toggle
+   removed from config and production ingestion/search.
+6. `Library()` needs writable storage; Compose mounts `/data` writable for all
+   services. Immutable/read-only snapshots are not supported by this interface.
 
-## Search relevance correction
+The visual-citation observation is preserved as an evaluation limitation.
+Keyword-only fixtures cannot resolve every conceptual visual question without
+word overlap; no expected-label-specific retrieval rule was added.
 
-Fixed semantic search admitting every source above a loose cosine cutoff. Cosine/RRF now select candidates; vector-only results need a cross-encoder relevance verdict. Strong direct keyword matches are retained. Without a working checker, unchecked vector candidates are excluded and keyword fallback is disclosed. Keywords retain all named topics rather than matching any one broad word. Search loading/failure clears old cards; only explicit Clear restores the full library.
+Prior Role 3 Windows baseline results and evaluation numbers are historical;
+they do not establish native-platform or live quality results for this patch.
 
-Browser reproduction used the user's three actual indexed sources in an isolated local copy: **cat door → cat only**; **quantum physics**, **dogs at the door**, and **cook paneer → no matches**; **potato tortilla → tortilla only**; **macaroni cheese → pasta only**; **food → the two food videos**. Query embedding was stubbed to admit all three vector candidates; existing stored source vectors and actual local cross-encoder inference were used. This isolates the reported relevance bug without a paid/provider call. Live query embedding access was not re-tested. A simulated HTTP failure also left zero result cards, and Clear restored all three.
 
-The default zero-logit cutoff is specific to the shipped ms-marco reranker, not a probability guarantee. Calibrate it on independently labelled queries for the capstone evaluation.
+## Category schema verification
 
-## Broader concepts and paraphrases
+- All six built-in definitions compile to typed provider response schemas and
+  extract values from evidence in mocked-provider tests.
+- Custom definitions persist through the creation API, reloads, and fresh Library
+  instances. Field types, required flags, duplicate names, invalid definitions,
+  conflicting creation requests and migration from old databases are covered.
+- Scalars and text lists keep source-local evidence IDs; forged/cross-source IDs,
+  unsupported values, wrong types and non-finite numbers are rejected. Numeric
+  matching distinguishes 2 from 2.5, 20 and 2,000. Missing required values warn.
+- Fields pass through HTTP source reads, Python handoff and knowledge MCP.
+  Transcript-only reads exclude fields supported solely by OCR or visual evidence,
+  and MCP never returns custom fields whose full citations were trimmed.
+- Existing recipe documents survive no-key and failed upgrades; stale schema
+  fingerprints suppress old fields. Unicode definitions persist in SQLite.
+- Chrome browser checks passed for built-in previews, custom field creation,
+  persistence after reload, and stored-value viewing; no JavaScript errors.
+  JavaScript syntax validation passed.
+- All earlier cross-platform regressions remain in the passing suite. The
+  Windows/macOS/Linux workflow includes these new tests. Native Windows execution
+  is pending at the time of local verification; the workflow will run on push.
+- Automated tests mock schema providers. A subsequent requested smoke test uses
+  real provider calls against six reels in a separate temporary library. The
+  main user library is not automatically reprocessed.
 
-The previous small cross-encoder was reproduced locally rejecting `animal`, `pet animal` and `an animal opening the entrance` for the cat save, despite admitting `cat door`. Its hard score gate has been replaced with a generative source-relevance check. The query words need not occur in the note. Positive IDs must belong to the candidate set and include a supporting quote actually present in that candidate. The selected UI model is forwarded to the search endpoint. In agent search, this check uses the run's model and budget. The small cross-encoder can reorder accepted passages but cannot veto conceptual matches.
 
-Three added regression tests exercise broader concepts with zero lexical overlap, validate quoted support and reject invented IDs/quotes, and verify explicit fallback on provider failure. Provider responses are mocked for these tests; live Gemini generalization has not been evaluated because no server-side key is configured. The previous real cross-encoder/browser reproduction describes the superseded cutoff implementation, not a live result for the new model check. One extra generation request is used per semantic query.
+## Live schema-format correction
 
-Browser integration checked conceptual results with a mocked generation provider and stubbed query embeddings against an isolated copy of the three existing saves; `animal`, `pet animal` and `an animal opening the entrance` preserved the provider's cat decision with no animal keyword overlap. An unrelated dog query was excluded, and removing the connection visibly labelled keyword fallback. This verifies wiring, not live Gemini accuracy. Candidate selection now takes the top indexed vectors without an arbitrary cosine acceptance cutoff; the source-relevance decision is responsible for final inclusion. No media or indexes were rebuilt.
+The live smoke test exposed a provider constraint absent from the original mocked
+fixtures: a `$ref` property cannot also carry a sibling `description`. Field
+descriptions now live on the referenced value definitions, while properties contain
+only `$ref`. A regression test checks the emitted provider schema recursively,
+including a custom field with a non-empty description. A live diagnostic confirmed
+that the provider accepts the corrected shape. See the standalone smoke report for
+per-category pipeline and concurrency results.
+
+
+### Final six-reel live result
+
+The corrected working tree passed 6/6 category cases (food, travel, fitness,
+learning, lifestyle and other) using actual reels, not mocked provider responses.
+Every source completed ASR/visual analysis, both child embedding models, context
+embeddings, live model category extraction, reranked retrieval and Role 3 source
+reads with intact citations. Final-run telemetry observed 3 media jobs and 4 visual
+requests concurrently; 86 provider calls completed without error. Local upload
+transfers took 0.034–0.316 s and media processing took 20.19–50.05 s. The full run
+finished in 126.33 s, including a sequential first reel, batches and retrieval checks.
+These localhost timings are not a historical speed comparison or an Internet
+upload benchmark. All media/data and detailed results stay in the local test
+workspace, separate from the user's main library.
+
+The first attempt also showed that generated labels could be rejected by the
+exact-evidence checks even when a field was relevant. The instructions and typed
+value descriptions now explicitly request verbatim source excerpts. Validation
+was not loosened; unsupported/inferred values are still omitted. The full 219-test
+suite passed after this adjustment and all six live cases contained accepted
+category values. This sample does not establish general answer quality or test
+every chat, notebook approval and deployment workflow.

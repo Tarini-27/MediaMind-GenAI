@@ -4,8 +4,8 @@ from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
 from tests import test_workspace as fixture
-from capstone import role2_workspace as web
-from capstone.visual_ingestion import prepare_visuals
+from mediamind.api import library as web
+from mediamind.library.visual_ingestion import prepare_visuals
 
 class ParallelMediaTests(unittest.TestCase):
     setUp=fixture.WorkspaceTests.setUp
@@ -30,7 +30,7 @@ class ParallelMediaTests(unittest.TestCase):
             self.assertTrue(release.wait(5))
         web._stop.clear();threads=[]
         try:
-            with patch('capstone.import_pipeline.prepare',side_effect=prepare):
+            with patch('mediamind.library.import_pipeline.prepare',side_effect=prepare):
                 threads=[threading.Thread(target=web.worker,daemon=True) for _ in range(3)]
                 for t in threads:t.start()
                 self.assertTrue(all_started.wait(5));self.assertEqual(started,ids)
@@ -54,7 +54,7 @@ class ParallelMediaTests(unittest.TestCase):
         def one(n):
             sid='source-'+str(n);selected=[(sid+':f'+str(i),float(i),image) for i in range(32)]
             return prepare_visuals(self.lib,sid,'video',selected,'TEST_KEY',lambda *a,**kw:None)
-        with patch('capstone.visual_ingestion.request_frames',side_effect=request):
+        with patch('mediamind.library.visual_ingestion.request_frames',side_effect=request):
             with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:self.assertEqual(list(pool.map(one,range(3))),[32]*3)
         self.assertEqual(peak,4)
     def test_custom_category_persists_and_upload_uses_it_without_collection(self):
@@ -67,7 +67,7 @@ class ParallelMediaTests(unittest.TestCase):
         result=self.client.put('/api/uploads/'+uid+'/content',content=self.png,headers=self.headers)
         self.assertEqual(result.status_code,200)
         self.assertEqual(self.lib.entry(result.json()['source_id'])['category'],'paintings & crafts')
-        from capstone.library_service import Library
+        from mediamind.library.library_service import Library
         self.assertIn('paintings & crafts',Library(self.lib.directory).categories())
         invalid=self.client.post('/api/categories',json={'name':'  '},headers=self.headers)
         self.assertEqual(invalid.status_code,400)

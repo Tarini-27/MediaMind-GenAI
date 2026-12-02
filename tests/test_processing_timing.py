@@ -2,7 +2,7 @@
 import json,unittest
 from unittest.mock import patch
 from tests import test_workspace as fixture
-from capstone.processing_timing import begin,finish,stage,summary
+from mediamind.library.processing_timing import begin,finish,stage,summary
 
 class TimingTests(unittest.TestCase):
  setUp=fixture.WorkspaceTests.setUp
@@ -11,11 +11,11 @@ class TimingTests(unittest.TestCase):
  indexed=fixture.WorkspaceTests.indexed
  def test_all_six_stage_times_persist_and_overlap_is_not_summed(self):
   sid=self.upload()
-  with patch('capstone.processing_timing.time.time',return_value=100.):begin(self.lib,sid)
+  with patch('mediamind.library.processing_timing.time.time',return_value=100.):begin(self.lib,sid)
   with self.lib.db() as d:
    d.execute('UPDATE workspace_processing_time SET uploaded_at=95,queued_at=96 WHERE source_id=?',(sid,))
    for i in range(1,7):d.execute('INSERT INTO workspace_stage_time VALUES(?,?,?,?,?,?,?)',(sid,i,'Stage '+str(i),100,110,10,'complete'))
-  with patch('capstone.processing_timing.time.time',return_value=120.):finish(self.lib,sid,'complete')
+  with patch('mediamind.library.processing_timing.time.time',return_value=120.):finish(self.lib,sid,'complete')
   value=summary(self.lib,sid)
   self.assertEqual(value['processing_seconds'],20.)
   self.assertEqual(value['after_upload_seconds'],25.)

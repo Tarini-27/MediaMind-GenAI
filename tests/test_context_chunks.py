@@ -3,7 +3,7 @@ import hashlib,json,unittest
 from unittest.mock import patch
 import numpy as np
 from tests import test_workspace as fixture
-from capstone.context_chunks import build,rank,tables,TEXT_MODEL,CLOUD,cache_queries
+from mediamind.library.context_chunks import build,rank,tables,TEXT_MODEL,CLOUD,cache_queries
 
 class ContextTests(unittest.TestCase):
     setUp=fixture.WorkspaceTests.setUp
@@ -39,7 +39,7 @@ class ContextTests(unittest.TestCase):
         tables(self.lib);q='Which ingredient is added?';digest=hashlib.sha256(q.encode()).hexdigest()
         with self.lib.db() as d:
             d.execute('INSERT INTO retrieval_query_vectors VALUES(?,?,?,?)',(digest,TEXT_MODEL,2,np.array([1,0],dtype='<f4').tobytes()))
-        with patch('capstone.context_chunks.OpenRouter.embed',return_value=[[0.,1.]]) as embed:
+        with patch('mediamind.library.context_chunks.OpenRouter.embed',return_value=[[0.,1.]]) as embed:
             cache_queries(self.lib,[q],CLOUD,'TEST_KEY')
         self.assertEqual(embed.call_count,1)
         with self.lib.db() as d:self.assertEqual(d.execute('SELECT count(*) FROM retrieval_query_vectors').fetchone()[0],2)

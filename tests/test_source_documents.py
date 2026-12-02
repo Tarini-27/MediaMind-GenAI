@@ -1,15 +1,14 @@
 """Whole-source handoff: grounding, filtering, versioning and Python/MCP parity."""
-import asyncio
 import hashlib
 import json
 from unittest.mock import patch
-from fastmcp import Client
 import pytest
-from capstone.library_service import Library, LibraryError
-from capstone import role2_handoff
-from capstone.source_contract import WholeSource, SourcesData, SourceHeader
-from capstone.source_documents import build, tables, validated, records, materialize_selections
-from capstone.workspace_mcp import create_servers
+from mediamind.library.library_service import Library, LibraryError
+from mediamind.agents import role2_handoff
+from mediamind.agents.mcp_servers import invoke
+from mediamind.security.policy import Budget
+from mediamind.library.source_contract import WholeSource, SourcesData, SourceHeader
+from mediamind.library.source_documents import build, tables, validated, records, materialize_selections
 
 
 @pytest.fixture
@@ -49,13 +48,14 @@ def store(lib, payload):
 def test_model_document_persists_and_reads_do_not_call_provider(prepared):
     lib=prepared
     response=model_payload()
+    response['category_fields']={f['name']:{'value':None,'evidence_ids':[]} for f in lib.category_schema('food')['fields']}
     for field in ('steps','key_points'):
         response[field]=[{'evidence_ids':point['evidence_ids']} for point in response[field]]
-    with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}) as request:
+    with patch('mediamind.library.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}) as request:
         assert build(lib,'recipe','TEST_KEY')['method']=='model'
         assert build(lib,'recipe','TEST_KEY')['cached'] is True
         assert request.call_count==1
-    with patch('capstone.source_documents.OpenRouter.request',side_effect=AssertionError('No model calls on reads')):
+    with patch('mediamind.library.source_documents.OpenRouter.request',side_effect=AssertionError('No model calls on reads')):
         reloaded=Library(lib.directory)
         result=reloaded.read_source('recipe')
         WholeSource.model_validate(result)
@@ -126,7 +126,7 @@ def test_stale_document_cannot_reuse_old_ingredients_or_change_passage_contract(
 
 
 def test_provider_failure_falls_back_without_inventing_recipe(prepared):
-    with patch('capstone.source_documents.OpenRouter.request',side_effect=ValueError('provider unavailable')):
+    with patch('mediamind.library.source_documents.OpenRouter.request',side_effect=ValueError('provider unavailable')):
         assert build(prepared,'recipe','TEST_KEY')['method']=='extractive_fallback'
     result=prepared.read_source('recipe')
     assert result['summary'] and result['ingredients']==[] and result['steps']==[]
@@ -143,25 +143,21 @@ def test_multilingual_evidence_supports_english_translation_without_changing_quo
     assert next(p for p in result['passages'] if p['id']=='recipe:2')['text']=='दूध घाला.'
 
 
-def test_python_and_mcp_contracts_match_and_errors_are_structured(prepared):
+def test_python_contracts_validate_and_agent_reads_quote_the_same_passages(prepared,monkeypatch):
     store(prepared,model_payload())
     with patch.object(role2_handoff,'Library',return_value=prepared):
         listing=role2_handoff.list_sources(category='food')
         direct=role2_handoff.read_source('recipe')
-    SourcesData.model_validate(listing)
+        with pytest.raises(LibraryError) as missing:role2_handoff.read_source('missing')
+    SourcesData.model_validate(listing);WholeSource.model_validate(direct)
     assert set(listing['sources'][0])==set(SourceHeader.model_fields)
-    async def run():
-        async with Client(create_servers(prepared)['knowledge']) as client:
-            specs={t.name:t for t in await client.list_tools()}
-            for name in ('list_sources','read_source'):
-                assert specs[name].annotations.readOnlyHint and specs[name].outputSchema
-            response=await client.call_tool('list_sources',{'category':'food'})
-            assert response.structured_content['data']==listing
-            response=await client.call_tool('read_source',{'source_id':'recipe'})
-            assert response.structured_content['data']==direct
-            response=await client.call_tool('read_source',{'source_id':'missing'})
-            assert response.structured_content['code']=='NOT_FOUND'
-    asyncio.run(run())
+    assert missing.value.code=='NOT_FOUND'
+    monkeypatch.setenv('CITATION_INDEX_DIR',str(prepared.directory))
+    read=invoke('read_sources',{'source_ids':['recipe','missing']},Budget(),'single')
+    originals={p['id']:p['text'] for p in direct['passages']}
+    quoted={p['id']:p['text'] for p in read['passages'] if p['kind']!='note_summary'}
+    assert quoted and all(originals[i]==text for i,text in quoted.items())
+    assert read['missing']==['missing']
 
 
 def test_selections_copy_original_quotes_and_reject_foreign_ids(prepared):

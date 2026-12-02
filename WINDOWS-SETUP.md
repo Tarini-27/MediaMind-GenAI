@@ -1,85 +1,73 @@
-# MediaMind on Windows / Cursor
+# MediaMind on Windows
 
-Open this **mediamind** folder in Cursor, rather than its parent planning folder.
-The local environment is `.venv`, created with Python 3.12. No activation or
-PowerShell execution-policy change is necessary for the commands below.
-
-## Run
-
-Double-click `Start-MediaMind.cmd`, or run in Cursor's PowerShell terminal:
+Use Python 3.12. From PowerShell in this repository:
 
 ```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe start.py
 ```
 
-Open http://127.0.0.1:8765. Stop with Ctrl+C. If the port is occupied, use
-`start.py --port 8768`. Cursor also has a **MediaMind: start** task and an F5
-debug configuration named **MediaMind: run and debug**. If prompted for an
-interpreter, select `.venv\Scripts\python.exe`.
+Open http://127.0.0.1:8765. Stop with Ctrl+C. `Start-MediaMind.cmd` starts the
+same app after installation. No PowerShell activation-policy change is needed.
 
-## Test
+Windows and Intel Macs use faster-whisper on CPU/int8; Apple Silicon uses MLX
+Whisper, with faster-whisper as a fallback if MLX is unavailable. Only MLX has an
+Apple-only dependency marker. Images and media without audio do not load ASR.
+Word timestamps, VAD filtering and language selection apply to both backends.
+ASR defaults to multilingual large-v3-turbo; optionally select a smaller CPU model:
+
+```powershell
+$env:FASTER_WHISPER_MODEL = "small"
+```
+
+ASR weights download on first use and are cached, so the initial run needs network
+access unless weights are already cached or a local model path is supplied.
+MLX weights cannot be used by faster-whisper. Existing CLIP/MiniLM assets for
+fresh media preparation must also be present under `data/models`. A prepared
+RAG can be imported and read without downloading ASR weights.
+
+## Credentials and RAG import
+
+Enter an OpenRouter key in **Model connection**, or set `OPENROUTER_API_KEY` in
+an untracked `.env`. The page key works for query embeddings and reranking as
+well as media processing and agent calls. Request-specific keys are scoped to
+that run and forwarded to remote knowledge MCP outside tool arguments/traces.
+
+With the app and MCP processes stopped, import a supplied RAG snapshot:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\import_rag.py path\to\rag.sqlite3
+```
+
+Existing data is protected unless `--replace` is explicitly supplied. Both SQLite
+handles close before the temporary file is replaced, including on validation
+failure. The source snapshot is never modified. `CITATION_INDEX_DIR` can override
+the destination directory.
+
+## Verification
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
-.\.venv\Scripts\python.exe -m pip check
 ```
 
-The supplied tests mock model providers. Passing them does not establish live
-model accuracy or course-provider access.
+The current patch was tested on macOS: 219 tests pass, including simulated Windows
+file-locking and backend selection, plus real localhost HTTP/MCP tests. This is
+not a native Windows execution result. `.github/workflows/platform-tests.yml`
+runs the suite on Windows, macOS and Linux when pushed; it has not yet run for
+this patch. Provider responses and ASR inference are mocked in these tests.
 
-The Windows test command disables pytest's optional result cache to avoid local
-cache-write issues observed in this OneDrive workspace.
+Docker Desktop is optional. Compose's MCP containers require writable `/data`;
+SQLite WAL and derived retrieval caches are intentionally allowed to write there.
+The container root remains read-only. See `VALIDATION.md` for Docker limitations.
 
-## Credentials and media
 
-Start without credentials to explore the interface and synthetic demo notes.
-Use **Model connection** to supply your own provider credentials, or copy
-`.env.example` to `.env` and fill it locally. An OpenRouter key and an accessible
-model ID are needed for generated text-agent answers. Media extraction and
-embeddings currently require Gemini access separately. No live paid model calls
-are part of environment installation.
+## Category schemas
 
-The GitHub upload excludes the 50-video bundle. Copy the separately shared
-`imports/reels-50` folder, including its manifest and posters, into this project,
-or upload your own videos through the app. Do not interpret an empty feed as
-a failed dependency installation. The reranker model downloads on first use.
-
-## Dependencies
-
-Use the project's `requirements-semantic.txt` for the full local Python setup.
-CPU-only PyTorch is sufficient. Dependency versions actually installed locally
-are captured in the ignored `requirements-windows.local.txt` file when setup
-finishes. The supplied lock files describe another machine's tested environment.
-
-There is no npm build step: the UI is plain HTML/CSS/JavaScript. The local Python
-app supports in-process MCP and a local Qdrant store. Docker Desktop is optional
-for local development; it is needed to run the separate Compose deployment with
-Prometheus/Grafana. No local-runtime FFmpeg invocation was found in the source.
-
-The new `.gitignore` excludes `.venv`, credentials, imported media and runtime data.
-Editor configuration, launchers and this guide are reviewable uncommitted files.
-
-The first Windows test run exposed open SQLite handles during temporary database
-cleanup. Local compatibility changes now close the application connection after
-each transaction and release the graph checkpointer on shutdown or replacement.
-Agent tests explicitly release the checkpointer before removing their fixtures.
-These source/test changes are also uncommitted for team review.
-
-## Verified on 22 November 2026
-
-- Source checkout: `bf80098` (`initial commit`) plus the local setup/cleanup changes.
-- Python 3.12.10; CPU-only PyTorch 2.15.0+cpu.
-- `pip check`: no broken requirements.
-- Core and semantic-search package imports: passed.
-- Existing suite: **62 passed in 55.92 seconds**, with optional pytest caching disabled.
-- Real subprocess startup: `/health`, `/`, `/assistant.js` and `/metrics` passed.
-- Cursor's Python and debugger extensions were already installed; project opened.
-- No live model API requests, credentials or demo video bundle were needed for these checks.
-- The smoke-test server was stopped after verification; use the launcher to start your session.
-
-## Role 3 starting points
-
-Read `capstone/graph.py`, `capstone/models.py`, `capstone/reflexion.py`,
-`capstone/grants.py`, `tests/test_capstone.py`, and `evaluation/README.md`.
-Reproduce the baseline before changing behaviour. Keep held-out evaluation
-cases with Role 1.
+The same schema builder is available on Windows and Mac: select **New category**,
+add typed fields, and save. Built-in categories have default field definitions.
+Definitions and source values are stored in SQLite; Unicode category names and
+descriptions are covered by the tests. Existing RAG files remain readable, and
+new category fields populate when reprocessing with a key. No ASR package or
+platform-specific API is involved in editing schemas.

@@ -1,10 +1,11 @@
 """Memory consent, async CRUD, process restart and documented retention limits."""
 import asyncio,json,os,subprocess,sys
+from pathlib import Path
 from unittest.mock import patch
 import pytest
-from capstone import local_state as app
-from capstone import storage
-from capstone.memory import PersistentStore
+from mediamind.agents import local_state as app
+from mediamind.agents import storage
+from mediamind.agents.memory import PersistentStore
 
 @pytest.fixture
 def isolated(tmp_path):
@@ -29,8 +30,8 @@ def test_async_store_and_durable_delete(isolated):
 
 def test_store_survives_real_process_restart_and_delete(isolated):
     store=PersistentStore();store.put(('audit','preferences'),'current',{'answer_style':'brief'})
-    env={**os.environ,'KNOWLEDGE_DATA_DIR':str(isolated)}
-    code="from capstone.memory import PersistentStore; s=PersistentStore(); assert s.get(('audit','preferences'),'current').value=={'answer_style':'brief'}; s.delete(('audit','preferences'),'current')"
+    env={**os.environ,'KNOWLEDGE_DATA_DIR':str(isolated),'PYTHONPATH':str(Path(__file__).resolve().parents[1]/'src')}
+    code="from mediamind.agents.memory import PersistentStore; s=PersistentStore(); assert s.get(('audit','preferences'),'current').value=={'answer_style':'brief'}; s.delete(('audit','preferences'),'current')"
     subprocess.run([sys.executable,'-c',code],env=env,check=True,capture_output=True)
     assert PersistentStore().get(('audit','preferences'),'current') is None
 
@@ -45,7 +46,7 @@ def test_authoritative_expiry_does_not_physically_expire_old_graph_snapshot(isol
 
 def test_existing_memory_api_deletes_both_preferences_and_graph_snapshot(isolated):
     from fastapi.testclient import TestClient
-    from capstone.role2_workspace import api
+    from mediamind.api.app import api
     store=PersistentStore();client=TestClient(api);headers={'X-App-Request':'1'}
     refused=client.post('/api/memory',json={'key':'answer_style','value':'brief'},headers=headers)
     assert refused.status_code==400
