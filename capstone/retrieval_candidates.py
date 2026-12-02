@@ -2,7 +2,7 @@
 import json,re,threading
 from collections import Counter
 import numpy as np
-from rank_bm25 import BM25Okapi
+from .lexical import bm25
 from .citation_search import content_tokens
 from .context_chunks import vector,cache_queries,CLOUD
 from .retrieval_context import tables
@@ -23,9 +23,6 @@ def rank(lib,query,allowed,kinds,mode='hybrid',model=CLOUD,key=''):
             if not docs:return []
             plain=[content_tokens(r['text']+' '+json.loads(r['details']).get('english_translation','')) or ['__empty__'] for r in docs]
             expanded=[content_tokens(views[r['id']]['text'] if r['id'] in views else r['text']) or ['__empty__'] for r in docs]
-            def bm25(tokens):
-                bm=BM25Okapi(tokens);freq=Counter(t for row in tokens for t in set(row));n=len(tokens)
-                bm.idf={t:float(np.log(1+(n-v+.5)/(v+.5))) for t,v in freq.items()};return bm
             lexical=bm25(plain);contextlex=bm25(expanded)
             dimensions=len(next(iter(raw.values()))) if raw else 1536
             rawmat=np.stack([raw.get(r['id'],np.zeros(dimensions,dtype=np.float32)) for r in docs])

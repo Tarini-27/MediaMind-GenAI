@@ -22,7 +22,7 @@ def prepared(monkeypatch,tmp_path):
         with lib.db() as d:
             d.execute('UPDATE evidence SET text=? WHERE id=?',('Add broccoli to pasta.',pid))
             d.execute('INSERT INTO frames VALUES(?,?,?,?,?,?,?,?)',(fid,sid,0,0,'1',0.,32,32))
-        lib.config.update(retrieval_backend='context',retrieval_mode='bm25',retrieval_improvements=False,strict_answerability=False)
+        lib.config.update(retrieval_backend='context',retrieval_mode='bm25',strict_answerability=False)
         build(lib)
         config=tmp_path/'workspace.json';config.write_text(json.dumps(lib.config))
         monkeypatch.setenv('CITATION_INDEX_DIR',str(lib.directory));monkeypatch.setenv('ROLE2_WORKSPACE_CONFIG',str(config))

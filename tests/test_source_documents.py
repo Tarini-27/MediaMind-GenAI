@@ -48,6 +48,7 @@ def store(lib, payload):
 def test_model_document_persists_and_reads_do_not_call_provider(prepared):
     lib=prepared
     response=model_payload()
+    response['category_fields']={f['name']:{'value':None,'evidence_ids':[]} for f in lib.category_schema('food')['fields']}
     for field in ('steps','key_points'):
         response[field]=[{'evidence_ids':point['evidence_ids']} for point in response[field]]
     with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}) as request:

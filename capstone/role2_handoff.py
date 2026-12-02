@@ -5,6 +5,10 @@ from .source_contract import SourceHeader
 
 def categories():return Library().categories()
 
+def category_schemas():
+    lib=Library()
+    return {name:lib.category_schema(name) for name in lib.categories()}
+
 def allowed(category='all',collection_id='',after=0,before=0):
     """IDs of sources that finished preparation and match the filters."""
     return Library().allowed(category,collection_id,after,before)

@@ -34,10 +34,14 @@ def read(source_id,category='all',collection_id='',after=0,before=0,defenses=Tru
     known={p['id'] for p in evidence}
     linked=lambda item:[pid for pid in item['evidence_ids'] if pid in known]
     amount=lambda q:' '+q.strip() if q.strip() else ''
+    category_fields={name:{'value':item['value'],'evidence':linked(item)}
+                     for name,item in full.get('category_fields',{}).items()
+                     if linked(item) and len(linked(item))==len(item['evidence_ids'])}
     header={k:full[k] for k in ('source_id','title','category','saved_at','source_version')}
     return {'source_id':source_id,'title':full['title'],'category':full['category'],
             'summary':summary_item(header,full['summary'],defenses),
             'ingredients':[{'text':(i['name']+amount(i['quantity'])).strip(),'evidence':linked(i)} for i in full['ingredients']],
             'steps':[{'text':i['text'],'evidence':linked(i)} for i in full['steps']],
             'key_points':[{'text':i['text'],'evidence':linked(i)} for i in full['key_points']],
+            'category_schema':full.get('category_schema',{}),'category_fields':category_fields,
             'warnings':full.get('warnings',[]),'evidence':evidence}

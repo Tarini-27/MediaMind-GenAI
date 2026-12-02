@@ -28,4 +28,5 @@ def compact_passages(passages,protected_ids=(),max_gap=3.):
 def compact_document(document):
     protected={pid for field in ('ingredients','steps','key_points')
                for item in document[field] for pid in item['evidence_ids']}
+    protected.update(pid for item in document.get('category_fields',{}).values() for pid in item['evidence_ids'])
     return {**document,'passages':compact_passages(document['passages'],protected)}

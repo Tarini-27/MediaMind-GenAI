@@ -18,11 +18,11 @@ On Windows use `.venv\Scripts\python.exe` (see `WINDOWS-SETUP.md`). On a Mac you
 
 Open http://127.0.0.1:8765. Use `start.py --port 8768` if the port is taken. Stop with Ctrl+C.
 
-`requirements.txt` is the single dependency list. `constraints-tested.txt` records the versions Role 2 tested with. Speech transcription uses `mlx-whisper` and is installed on Apple Silicon only; see Known limits.
+`requirements.txt` is the single dependency list. `constraints-tested.txt` records the versions Role 2 tested with. Speech transcription uses MLX Whisper on Apple Silicon and CPU/int8 faster-whisper on Intel Macs, Windows and Linux. Images and media without audio skip transcription before importing either backend.
 
 ## Credentials
 
-All model calls go through OpenRouter. Enter your key in **Model connection** on the page, or put `OPENROUTER_API_KEY` in an untracked `.env` copied from `.env.example`. A key entered on the page is held in server memory only; media processing and the agents' model calls use it, but agent retrieval does not (see Known limits), so set `OPENROUTER_API_KEY` in `.env` as well. Never share a filled `.env`.
+All model calls go through OpenRouter. Enter your key in **Model connection** on the page, or put `OPENROUTER_API_KEY` in an untracked `.env` copied from `.env.example`. A key entered on the page is held in server memory only and is shared by media processing, agent calls, query embeddings and reranking. A chat request's `api_key` takes precedence for that run. With remote knowledge MCP, the request key is forwarded in an internal HTTP header, outside tool arguments and traces. Never share a filled `.env`.
 
 `AGENT_MODEL` sets the default agent model. Optional `GUARD_MODEL`/`GUARD_API_KEY` enable a JSON-capable guard classifier.
 
@@ -41,7 +41,7 @@ One middleware applies to everything: localhost-only hosts, same-origin checks, 
 Upload videos or images, choose a category and language, and the workers prepare each file. Settings are in `config/workspace.json`:
 
 1. Frames sampled at 1 FPS plus scene changes.
-2. Speech transcription with word timestamps.
+2. Speech transcription with word timestamps (skipped for images and media without audio).
 3. Visual embeddings for the selected frames.
 4. Visual descriptions and OCR through OpenRouter (`media_model`).
 5. Text embeddings (`openai/text-embedding-3-small`) and timestamped context chunks.
@@ -75,14 +75,90 @@ Tests use temporary data, Role 2's library with keyword-only fixtures, and mocke
 docker compose up --build
 ```
 
-Compose runs the app, the three MCP servers, Prometheus (http://127.0.0.1:9090) and Grafana (http://127.0.0.1:3000) with fresh volumes; it does not import the local `data/` folder. The write MCP server is invoked in process by the app, so approval grants never cross HTTP; the standalone action server denies writes. Container startup has not been verified (see `VALIDATION.md`). `ops/smoke_alert.py` can trigger test alerts on a running deployment.
+Compose runs the app, the three MCP servers, Prometheus (http://127.0.0.1:9090) and Grafana (http://127.0.0.1:3000) with fresh volumes; it does not import the local `data/` folder. The write MCP server is invoked in process by the app, so approval grants never cross HTTP; the standalone action server denies writes. The container root is read-only, but all MCP services need writable `/data` for SQLite WAL, table initialization and retrieval caches. `Library()` is not a read-only-index adapter. Container startup has not been verified (see `VALIDATION.md`). `ops/smoke_alert.py` can trigger test alerts on a running deployment.
 
 ## Known limits
 
-- Speech transcription imports `mlx_whisper` (Apple Silicon only). From the code, preparing any upload on Windows or Linux/Docker fails at step 2. This has not been tested and is with Role 2.
-- Agent searches build a fresh Role 2 library, so their reranking and query embeddings use only `OPENROUTER_API_KEY` (environment or `.env`), not the page key or a chat request's `api_key`. Without it, agent retrieval cannot embed the query or rerank, even when the page shows connected; the exact behaviour has not been tested.
-- Keyword search ignores terms that appear in half or more of a very small library.
+- Native Windows execution and Docker image startup still need verification for this patch. A GitHub Actions matrix covers Windows, macOS and Linux once pushed.
+- On first use, ASR needs model weights. faster-whisper defaults to multilingual `large-v3-turbo`; set `FASTER_WHISPER_MODEL=small` (or a local CTranslate2 model directory) for lower CPU/memory requirements. MLX and faster-whisper use different weight formats.
+- Preparing media also requires the existing local CLIP/MiniLM assets under `data/models`; importing and reading a prepared RAG does not require ASR.
+- Keyword-only evaluation cannot match visual concepts that share no words with the question. Use embeddings/reranking for semantic retrieval; no label-specific fallback was added.
 - Model-reported visual details and timestamps are fallible. A valid citation does not prove a claim is entailed.
 - No user authentication or encryption. Keep the port local.
 
 `docs/` holds the architecture walkthrough, threat model, memory policy and course checklist.
+
+
+### Retrieval implementation
+
+Production context searches always use `retrieval_candidates.rank`. The old
+`retrieval_improvements` toggle is ignored and no longer ships in the config.
+Context views are always built for new imports. `context_chunks.rank` remains
+only as an evaluation reference for parent/child chunk ablations; it is not a
+second production branch. Keyword fallback for libraries without context indexes
+uses the same positive-IDF BM25 weighting, including one- and two-passage libraries.
+A zero lexical match still returns no result.
+
+The original Passage contract is unchanged. Whole-source reads additionally
+return `category_schema` and `category_fields`; update strict whole-source
+consumers to the included `WholeSource` model.
+
+
+## Category schemas
+
+The six built-in categories now have their own extraction fields:
+
+| Category | Fields |
+| --- | --- |
+| Food | Dish name, ingredients, preparation, equipment, cooking time |
+| Travel | Destination, places, activities, transport, cost, best time |
+| Fitness | Workout, exercises, sets, repetitions, duration, equipment |
+| Learning | Topic, concepts, definitions, examples, resources |
+| Lifestyle | Subject, products, tips, routine, cost |
+| Other | Subject, facts, actions, entities |
+
+Choose **New category** to define a category and 1–20 custom fields. Each field
+has a unique lowercase snake_case name, type, optional description and required
+flag. Types are text, text list, number, integer and boolean. This is a bounded
+field schema, not arbitrary nested JSON Schema or executable code. A required
+field reports missing source information instead of inventing a value. Boolean
+values require literal true/false source evidence. Existing definitions cannot
+be overwritten through category creation; legacy categories use Other defaults.
+
+The schema guides the existing extraction call; it does not add another model
+request per upload. Typed results are checked against cited evidence or its stored
+English translation. Each accepted value retains its original evidence IDs.
+Numeric values match complete numbers, so 2 cannot be extracted from 2.5 or 20.
+The existing ingredients/steps/key-points fields continue to work.
+
+API (`X-App-Request: 1` on writes):
+
+```json
+POST /api/categories
+{
+  "name": "Crafts",
+  "schema": {
+    "fields": [
+      {"name": "materials", "type": "text_list", "required": true},
+      {"name": "duration", "type": "text", "description": "Duration explicitly stated in the source"}
+    ]
+  }
+}
+```
+
+`GET /api/categories/schemas` returns definitions. The UI's **View structured
+category data** and `GET /api/sources/{id}/document` show stored values and
+warnings. Python `role2_handoff.category_schemas()` exposes definitions;
+`role2_handoff.read_source()` returns `category_schema`, `category_fields`, and
+unchanged citation passages. Knowledge MCP's `read_sources` includes these fields
+with evidence references filtered to the requested modality and returned passages.
+Fields lose visibility if their complete supporting evidence cannot be returned.
+
+Existing libraries migrate automatically by adding a schema table. Reads never
+call a model. Existing sources keep their saved results and display missing-field
+warnings until reprocessed with a key; there is no automatic paid backfill.
+`capstone.source_documents.build(lib, source_id, key)` can populate new fields
+from stored evidence without uploading the file again. A failed/no-key upgrade
+preserves an existing model document. Schema fingerprints prevent stale fields
+from being read under a changed definition. Editing definitions is outside this
+release; creating new definitions is supported.

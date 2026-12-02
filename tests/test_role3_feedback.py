@@ -12,6 +12,7 @@ def test_descriptive_title_preserves_original_filename_and_evidence_version(prep
     lib=prepared;before=lib.version('recipe')
     with lib.db() as db:db.execute('UPDATE workspace_sources SET title=? WHERE source_id=?',('original-recipe.mp4','recipe'))
     response=model_payload()
+    response['category_fields']={f['name']:{'value':None,'evidence_ids':[]} for f in lib.category_schema('food')['fields']}
     for field in ('steps','key_points'):
         response[field]=[{'evidence_ids':p['evidence_ids']} for p in response[field]]
     with patch('capstone.source_documents.OpenRouter.request',return_value={'output_text':json.dumps(response)}):
@@ -40,9 +41,9 @@ def test_recipe_category_alias_uses_food(prepared):
 
 
 def setup_search(lib):
-    lib.config.update(retrieval_backend='context',retrieval_improvements=True,
+    lib.config.update(retrieval_backend='context',
                       rerank_provider='openrouter',strict_answerability=True)
-    lib._embedding_key='TEST_KEY';parent_build(lib)
+    parent_build(lib)
 
 
 def test_reranker_failure_returns_hybrid_candidates_with_explicit_caveat(prepared):

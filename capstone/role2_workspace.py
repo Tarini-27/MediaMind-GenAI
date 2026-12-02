@@ -24,7 +24,8 @@ def update(lib,sid,status,error=''):
 
 def connection_key():
     """The key entered in Model connection, else OPENROUTER_API_KEY; shared by media processing and the agents."""
-    return _key or os.environ.get('OPENROUTER_API_KEY','')
+    from dotenv import dotenv_values
+    return _key or os.environ.get('OPENROUTER_API_KEY','') or dotenv_values(dense.ROOT/'.env').get('OPENROUTER_API_KEY','') or ''
 
 def processing_paused(lib):return (lib.directory/'PROCESSING_PAUSED').exists()
 
@@ -125,7 +126,6 @@ def connection(d:dict):
     value=d.get('api_key','')
     if not isinstance(value,str) or len(value)>300:raise LibraryError('INVALID_INPUT','Invalid key field.')
     _key=value.strip()
-    library()._embedding_key=_key
     return {'connected':bool(_key)}
 
 @router.post('/api/collections')
@@ -282,8 +282,19 @@ def delete_media(sid:str):
 
 @router.post('/api/categories')
 def create_category(d:dict):
-    name=library().add_category(d.get('name'))
-    return {'category':name,'categories':library().categories()}
+    name=library().add_category(d.get('name'),d.get('schema'))
+    return {'category':name,'schema':library().category_schema(name),'categories':library().categories()}
+
+
+@router.get('/api/categories/schemas')
+def category_schemas():
+    lib=library()
+    return {name:lib.category_schema(name) for name in lib.categories()}
+
+
+@router.get('/api/sources/{sid}/document')
+def source_document(sid:str):
+    return library().read_source(sid)
 
 
 @router.get('/api/memory')

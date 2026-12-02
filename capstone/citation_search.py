@@ -34,7 +34,7 @@ class CitationIndex:
     def db(self):
         path=self.directory/'evidence.sqlite3'
         if not path.is_file():raise ValueError('Prepared evidence database is missing.')
-        db=sqlite3.connect(f'file:{path.resolve()}?mode=ro',uri=True);db.row_factory=sqlite3.Row
+        db=sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True);db.row_factory=sqlite3.Row
         try:yield db
         finally:db.close()
 
@@ -113,7 +113,7 @@ class CitationIndex:
 
     def search(self,query,limit=8,include_frames=True,source_id='',allowed_source_ids=None,evidence_kinds=None,retrieval_mode='hybrid'):
         import numpy as np,torch
-        from rank_bm25 import BM25Okapi
+        from .lexical import bm25
         if not isinstance(query,str) or not query.strip() or len(query)>2000 or not 1<=limit<=20:
             raise ValueError('Use a nonempty query up to 2000 characters and limit 1–20.')
         if retrieval_mode not in ('bm25','semantic','hybrid'):raise ValueError('Unsupported retrieval mode.')
@@ -129,7 +129,7 @@ class CitationIndex:
         ranks=[];scores={};all_ids={d['id'] for d in docs};doc_by_id={d['id']:d for d in docs}
         if docs:
             tokens=[content_tokens(d['text']) or ['__empty__'] for d in docs]
-            qt=content_tokens(query);bm=BM25Okapi(tokens).get_scores(qt)
+            qt=content_tokens(query);bm=bm25(tokens).get_scores(qt)
             if retrieval_mode!='semantic':ranks.append(('bm25',[docs[i]['id'] for i in sorted(range(len(docs)),key=lambda i:bm[i],reverse=True)
                 if bm[i]>0 and set(tokens[i])&set(qt)][:80]))
             vectors=[r for r in text_rows if r['evidence_id'] in all_ids]

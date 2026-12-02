@@ -13,7 +13,6 @@
   "rerank": true,
   "max_results_per_source": 3,
   "visual_request_workers": 4,
-  "retrieval_improvements": true,
   "strict_answerability": true,
   "query_decomposition": true,
   "query_planner_model": "local",

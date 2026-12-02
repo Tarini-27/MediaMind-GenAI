@@ -25,6 +25,7 @@ class Library:
                 saved REAL,deleted INTEGER DEFAULT 0,status TEXT DEFAULT 'ready',error TEXT DEFAULT '');
               CREATE TABLE IF NOT EXISTS workspace_progress(source_id TEXT PRIMARY KEY,payload TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS workspace_categories(name TEXT PRIMARY KEY);
+              CREATE TABLE IF NOT EXISTS workspace_category_schemas(name TEXT PRIMARY KEY,payload TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS workspace_collections(id TEXT PRIMARY KEY,name TEXT UNIQUE);
               CREATE TABLE IF NOT EXISTS workspace_memberships(source_id TEXT,collection_id TEXT,
                 PRIMARY KEY(source_id,collection_id));
@@ -69,12 +70,28 @@ class Library:
         names={'food' if name.casefold() in ('recipe','recipes') else name for name in names}
         return sorted(names,key=lambda name:(name!='other',name))
 
-    def add_category(self,name):
+    def category_schema(self,name):
+        from .category_schemas import BUILTINS,DEFAULT
+        name='food' if name.casefold() in ('recipe','recipes') else name
+        with self.db() as db:row=db.execute('SELECT payload FROM workspace_category_schemas WHERE name=?',(name,)).fetchone()
+        return json.loads(row[0]) if row else json.loads(json.dumps(BUILTINS.get(name,DEFAULT)))
+
+    def add_category(self,name,schema=None):
         if not isinstance(name,str):raise LibraryError('INVALID_INPUT','Category must be text.')
         name=' '.join(name.split()).strip().casefold()
         if name in ('recipe','recipes'):name='food'
         if not name or len(name)>60 or any(ord(ch)<32 for ch in name):raise LibraryError('INVALID_INPUT','Use a category name between 1 and 60 characters.')
-        with self.db() as db:db.execute('INSERT OR IGNORE INTO workspace_categories VALUES(?)',(name,))
+        from .category_schemas import normalize,DEFAULT,BUILTINS
+        try: definition=normalize(schema) if schema is not None else BUILTINS.get(name,DEFAULT)
+        except ValueError as error:raise LibraryError('INVALID_INPUT',str(error)) from None
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            existing=db.execute('SELECT payload FROM workspace_category_schemas WHERE name=?',(name,)).fetchone()
+            known=db.execute('SELECT 1 FROM workspace_categories WHERE name=? UNION SELECT 1 FROM workspace_sources WHERE category=? LIMIT 1',(name,name)).fetchone()
+            if schema is not None and (existing or known or name in ('food','travel','fitness','learning','lifestyle','other')):
+                raise LibraryError('INVALID_INPUT','This category already exists; use a new category name to define a schema.')
+            db.execute('INSERT OR IGNORE INTO workspace_categories VALUES(?)',(name,))
+            if not existing:db.execute('INSERT INTO workspace_category_schemas VALUES(?,?)',(name,json.dumps(definition)))
         return name
 
     def collection(self,name):
@@ -135,9 +152,8 @@ class Library:
         # The original passage IDs remain the public citation contract even
         # when larger context chunks supply retrieval features.
         try:
-            from .context_chunks import tables,rank,TEXT_MODEL,CLOUD
-            if self.config.get('retrieval_improvements'):
-                from .retrieval_candidates import rank
+            from .context_chunks import tables,TEXT_MODEL,CLOUD
+            from .retrieval_candidates import rank
             use_context=False
             if self.config.get('retrieval_backend')=='context':
                 tables(self)
@@ -145,9 +161,9 @@ class Library:
                     covered={r[0] for r in db.execute('SELECT DISTINCT source_id FROM rag_chunks')}
                 use_context=set(allowed)<=covered
             if use_context:
-                from dotenv import dotenv_values
+                from .connection import current_key
                 selected_model=self.config.get('retrieval_embedding_model',TEXT_MODEL)
-                key=getattr(self,'_embedding_key','') or os.environ.get('OPENROUTER_API_KEY','') or dotenv_values(dense.ROOT/'.env').get('OPENROUTER_API_KEY','') or ''
+                key=current_key()
                 notice=[]
                 try:hits=rank(self,query,set(allowed),kinds,self.config.get('retrieval_mode','semantic'),selected_model,key)
                 except (ValueError,OSError) as error:
@@ -263,7 +279,8 @@ class Library:
         document=load(self,source_id,version,rows,defenses)
         result=WholeSource(**header(owner,version,document['summary'],title=document['title'],filename=original_filename(self,source_id)),
                            ingredients=document['ingredients'],steps=document['steps'],
-                           key_points=document['key_points'],passages=passages,warnings=document['warnings'])
+                           key_points=document['key_points'],passages=passages,warnings=document['warnings'],
+                           category_schema=document['category_schema'],category_fields=document['category_fields'])
         if self.version(source_id)!=version:raise LibraryError('STALE_SOURCE','Source changed while reading; retry.',True)
         data=result.model_dump()
         if compact:

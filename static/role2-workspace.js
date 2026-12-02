@@ -68,4 +68,21 @@ $('#files').addEventListener('change',()=>{const files=[...$('#files').files];if
 
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-delete]');if(!b)return;if(!confirm('Remove '+b.dataset.title+' and its evidence from the library and search? The original file remains locally recoverable.'))return;b.disabled=true;try{await api('/api/sources/'+encodeURIComponent(b.dataset.delete)+'/delete',{});evidenceSource='';$('#evidence-video').pause();$('#evidence-video').removeAttribute('src');$('#evidence-video').load();$('#evidence-video').hidden=true;$('#evidence-rows').innerHTML='';$('#evidence-summary').textContent='';$('#evidence-page').textContent='';$('#results').innerHTML='';$('#search-message').textContent='';await refresh();toast('Media removed from the library and search.');}catch(error){b.disabled=false;toast(error.message);}});
 
-$('#new-category').onclick=async()=>{const name=prompt('New category name');if(name===null)return;try{const d=await api('/api/categories',{name});await refresh();$('#category').value=d.category;toast('Category added.');}catch(error){toast(error.message);}};
+let categorySchemas={};
+async function showCategorySchema(){try{categorySchemas=await api('/api/categories/schemas');$('#category-schema').textContent=JSON.stringify(categorySchemas[$('#category').value]||{},null,2);}catch(e){toast(e.message);}}
+$('#category').addEventListener('change',showCategorySchema);
+function addSchemaField(){
+ const row=document.createElement('div');row.className='schema-field';
+ row.innerHTML='<label>Field name<input class="field-name" placeholder="e.g. materials" pattern="[a-z][a-z0-9_]{0,39}" maxlength="40" required></label><label>Type<select class="field-type"><option value="text">Text</option><option value="text_list">Text list</option><option value="number">Number</option><option value="integer">Integer</option><option value="boolean">Boolean (literal true/false)</option></select></label><label>Description<input class="field-description" maxlength="240"></label><label><input class="field-required" type="checkbox"> Required</label><button type="button" class="secondary">Remove</button>';
+ row.querySelector('button').onclick=()=>row.remove();$('#schema-fields').append(row);
+}
+$('#new-category').onclick=()=>{$('#category-form').reset();$('#schema-fields').replaceChildren();$('#schema-error').textContent='';addSchemaField();$('#category-dialog').showModal();};
+$('#add-schema-field').onclick=()=>{if($('#schema-fields').children.length<20)addSchemaField();};
+$('#cancel-category').onclick=()=>$('#category-dialog').close();
+$('#category-form').onsubmit=async event=>{
+ event.preventDefault();const fields=Array.from($('#schema-fields').children).map(row=>({name:row.querySelector('.field-name').value,type:row.querySelector('.field-type').value,description:row.querySelector('.field-description').value,required:row.querySelector('.field-required').checked}));
+ if(!fields.length){$('#schema-error').textContent='Add at least one field.';return;}
+ try{const d=await api('/api/categories',{name:$('#category-name').value,schema:{fields}});await refresh();$('#category').value=d.category;await showCategorySchema();$('#category-dialog').close();toast('Category and schema added.');}catch(e){$('#schema-error').textContent=e.message;}
+};
+$('#view-document').onclick=async()=>{try{const sid=$('#evidence-source').value;if(!sid)return;const d=await api('/api/sources/'+encodeURIComponent(sid)+'/document');$('#structured-document').textContent=JSON.stringify({category:d.category,schema:d.category_schema,fields:d.category_fields,warnings:d.warnings},null,2);$('#structured-document').hidden=false;}catch(e){toast(e.message);}};
+showCategorySchema();

@@ -37,8 +37,6 @@ def stage(db,sid,name,status,details):
     db.commit()
 
 def speech(media=MEDIA,out=OUT,limit=0,source_ids=None):
-    import imageio_ffmpeg,numpy as np,mlx_whisper
-    from faster_whisper.vad import get_speech_timestamps,VadOptions
     db=database(out);count=0
     for source in db.execute('SELECT * FROM sources ORDER BY filename').fetchall():
         sid=source['id'];meta=json.loads(source['metadata']);path=media/source['filename']
@@ -49,20 +47,26 @@ def speech(media=MEDIA,out=OUT,limit=0,source_ids=None):
         count+=1;started=time.monotonic()
         stage(db,sid,'speech','processing',{'model':WHISPER_MODEL})
         try:
-            if meta.get('has_audio') is False:
-                stage(db,sid,'speech','complete',{'model':WHISPER_MODEL,'segments':0,'reason':'Source has no audio stream.'})
+            if meta.get('media_type')=='image' or meta.get('mime','').startswith('image/') or meta.get('has_audio') is False:
+                stage(db,sid,'speech','complete',{'model':'not_applicable','segments':0,'reason':'Source has no audio stream.'})
                 print('SPEECH SILENT',path.name,flush=True);continue
+            # Probe older imports that have no has_audio metadata before loading ASR.
+            import av
+            with av.open(str(path)) as container:has_audio=bool(container.streams.audio)
+            if not has_audio:
+                stage(db,sid,'speech','complete',{'segments':0,'reason':'Source has no audio stream.'})
+                continue
+            import imageio_ffmpeg,numpy as np
+            from faster_whisper.vad import get_speech_timestamps,VadOptions
+            from .speech_backend import transcribe
             raw=subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-nostdin','-v','error','-i',str(path),
                 '-vn','-ac','1','-ar','16000','-f','f32le','pipe:1'],capture_output=True,check=True).stdout
             audio=np.frombuffer(raw,dtype=np.float32).copy()
             activity=get_speech_timestamps(audio,VadOptions(min_speech_duration_ms=150,min_silence_duration_ms=500),sampling_rate=16000)
             if not activity:
-                stage(db,sid,'speech','complete',{'model':WHISPER_MODEL,'segments':0,'reason':'No speech activity detected; review if speech was expected.'})
+                stage(db,sid,'speech','complete',{'model':'vad_only','segments':0,'reason':'No speech activity detected; review if speech was expected.'})
                 print('SPEECH NO ACTIVITY',path.name,flush=True);continue
-            # Source clips are curated English; no source scripts are used as transcripts.
-            result=mlx_whisper.transcribe(audio,path_or_hf_repo=str(ROOT/'data/models/whisper-large-v3-turbo'),
-                language=None if meta.get('language')=='auto' else meta.get('language','en'),word_timestamps=True,verbose=False,condition_on_previous_text=False,
-                temperature=(0.0,0.2),hallucination_silence_threshold=1.0)
+            result,model=transcribe(audio,None if meta.get('language','auto')=='auto' else meta['language'],ROOT)
             rows=[];flagged=0
             for i,segment in enumerate(result.get('segments',[])):
                 text=segment.get('text','').strip()
@@ -77,14 +81,14 @@ def speech(media=MEDIA,out=OUT,limit=0,source_ids=None):
                 details={'language':result.get('language','en'),'words':words,'timestamp_quality':'asr_word_estimate',
                     'human_verified':False,'needs_review':bool(uncertain),'avg_logprob':segment.get('avg_logprob'),
                     'no_speech_probability':segment.get('no_speech_prob'),'vad_overlap':True}
-                rows.append((sid+':speech:'+str(i),sid,'speech',start,end,text,WHISPER_MODEL,json.dumps(details)))
+                rows.append((sid+':speech:'+str(i),sid,'speech',start,end,text,model,json.dumps(details)))
             with db:
                 db.execute("DELETE FROM evidence WHERE source_id=? AND kind='speech'",(sid,))
                 db.executemany('INSERT OR REPLACE INTO evidence VALUES(?,?,?,?,?,?,?,?)',rows)
             result.pop('text',None)
             (out/'speech').mkdir(exist_ok=True)
-            (out/'speech'/(sid+'.json')).write_text(json.dumps(result,ensure_ascii=False))
-            stage(db,sid,'speech','complete',{'model':WHISPER_MODEL,'segments':len(rows),
+            (out/'speech'/(sid+'.json')).write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8')
+            stage(db,sid,'speech','complete',{'model':model,'segments':len(rows),
                 'flagged_segments':flagged,'seconds':round(time.monotonic()-started,2),'human_verified':False})
             print('SPEECH',path.name,len(rows),'segments',flagged,'flagged',round(time.monotonic()-started,1),'sec',flush=True)
         except Exception as error:

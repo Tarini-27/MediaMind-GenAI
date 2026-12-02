@@ -108,14 +108,12 @@ def _finish_embeddings(library,sid,key,client,phase,timed_stage):
         with GPU_SLOT:
             embed_chunks(library,TEXT_MODEL,progress=lambda text:phase(text,step=5),source_ids={sid})
         embed_chunks(library,client.config.embedding_model,key,progress=lambda text:phase(text,step=5),source_ids={sid})
-        if library.config.get('retrieval_improvements'):
-            from .retrieval_context import build as context_build,embed as context_embed
-            phase('Embedding source and section context',step=5)
-            context_build(library,{sid});context_embed(library,key,{sid})
+        from .retrieval_context import build as context_build,embed as context_embed
+        phase('Embedding source and section context',step=5)
+        context_build(library,{sid});context_embed(library,key,{sid})
     client.key=''
     with timed_stage(library,sid,6):
         from .index_integrity import require_text_indexes
         require_text_indexes(library,sid,(TEXT_MODEL,library.config.get('embedding_model','openai/text-embedding-3-small')))
-        if library.config.get('retrieval_improvements'):
-            from .retrieval_context import require_ready
-            require_ready(library,sid)
+        from .retrieval_context import require_ready
+        require_ready(library,sid)

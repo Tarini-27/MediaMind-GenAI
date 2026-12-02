@@ -83,12 +83,14 @@ def vector(lib,query,model,key=''):
     a=np.frombuffer(r['vector'],dtype='<f4');return a/max(np.linalg.norm(a),1e-12)
 
 def rank(lib,query,allowed,kinds,mode='hybrid',model=TEXT_MODEL,key='',chunked=True):
-    """Score context and children; return original passage IDs, not parent hits.
+    """Evaluation reference for parent-chunk ablations; not used by Library search.
+
+    Score context and children; return original passage IDs, not parent hits.
 
     Recall@5 is therefore still measured on five original IDs, never on an
     expanded union of all children from five large chunks.
     """
-    from rank_bm25 import BM25Okapi
+    from .lexical import bm25
     tables(lib)
     with lib.db() as d:
         docs=[dict(r) for r in d.execute('SELECT * FROM evidence ORDER BY id') if r['source_id'] in allowed and r['kind'] in kinds]
@@ -102,13 +104,7 @@ def rank(lib,query,allowed,kinds,mode='hybrid',model=TEXT_MODEL,key='',chunked=T
     def lexical(rows):
         if not rows:return np.zeros(0)
         tokens=[content_tokens(r['text']) or ['__empty__'] for r in rows]
-        bm=BM25Okapi(tokens)
-        # Positive Robertson IDF (also well-defined for one-document libraries).
-        # Count document frequency once per unique term in each document.
-        # Recomputing it for every token repeats a corpus scan per occurrence;
-        # this equivalent count matters when searching many media files.
-        frequencies=Counter(t for row in tokens for t in set(row))
-        bm.idf={t:float(np.log(1+(len(tokens)-n+.5)/(n+.5))) for t,n in frequencies.items()}
+        bm=bm25(tokens)
         return bm.get_scores(qs)
     dbm=lexical(docs);cbm=lexical(chunks);q=vector(lib,query,model,key) if mode!='bm25' else None
     def cos(v):return float(v@q/max(np.linalg.norm(v),1e-12)) if q is not None else 0.

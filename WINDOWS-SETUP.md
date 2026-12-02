@@ -1,82 +1,73 @@
-# MediaMind on Windows / Cursor
+# MediaMind on Windows
 
-Open this **mediamind** folder in Cursor, rather than its parent planning folder.
-The local environment is `.venv`, created with Python 3.12. No activation or
-PowerShell execution-policy change is necessary for the commands below.
-
-## Run
-
-Double-click `Start-MediaMind.cmd`, or run in Cursor's PowerShell terminal:
+Use Python 3.12. From PowerShell in this repository:
 
 ```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe start.py
 ```
 
-Open http://127.0.0.1:8765. Stop with Ctrl+C. If the port is occupied, use
-`start.py --port 8768`. Cursor also has a **MediaMind: start** task and an F5
-debug configuration named **MediaMind: run and debug**. If prompted for an
-interpreter, select `.venv\Scripts\python.exe`.
+Open http://127.0.0.1:8765. Stop with Ctrl+C. `Start-MediaMind.cmd` starts the
+same app after installation. No PowerShell activation-policy change is needed.
 
-## Test
+Windows and Intel Macs use faster-whisper on CPU/int8; Apple Silicon uses MLX
+Whisper, with faster-whisper as a fallback if MLX is unavailable. Only MLX has an
+Apple-only dependency marker. Images and media without audio do not load ASR.
+Word timestamps, VAD filtering and language selection apply to both backends.
+ASR defaults to multilingual large-v3-turbo; optionally select a smaller CPU model:
+
+```powershell
+$env:FASTER_WHISPER_MODEL = "small"
+```
+
+ASR weights download on first use and are cached, so the initial run needs network
+access unless weights are already cached or a local model path is supplied.
+MLX weights cannot be used by faster-whisper. Existing CLIP/MiniLM assets for
+fresh media preparation must also be present under `data/models`. A prepared
+RAG can be imported and read without downloading ASR weights.
+
+## Credentials and RAG import
+
+Enter an OpenRouter key in **Model connection**, or set `OPENROUTER_API_KEY` in
+an untracked `.env`. The page key works for query embeddings and reranking as
+well as media processing and agent calls. Request-specific keys are scoped to
+that run and forwarded to remote knowledge MCP outside tool arguments/traces.
+
+With the app and MCP processes stopped, import a supplied RAG snapshot:
+
+```powershell
+.\.venv\Scripts\python.exe import_rag.py path\to\rag.sqlite3
+```
+
+Existing data is protected unless `--replace` is explicitly supplied. Both SQLite
+handles close before the temporary file is replaced, including on validation
+failure. The source snapshot is never modified. `CITATION_INDEX_DIR` can override
+the destination directory.
+
+## Verification
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
-.\.venv\Scripts\python.exe -m pip check
 ```
 
-The supplied tests mock model providers. Passing them does not establish live
-model accuracy or course-provider access.
+The current patch was tested on macOS: 218 tests pass, including simulated Windows
+file-locking and backend selection, plus real localhost HTTP/MCP tests. This is
+not a native Windows execution result. `.github/workflows/platform-tests.yml`
+runs the suite on Windows, macOS and Linux when pushed; it has not yet run for
+this patch. Provider responses and ASR inference are mocked in these tests.
 
-The Windows test command disables pytest's optional result cache to avoid local
-cache-write issues observed in this OneDrive workspace.
+Docker Desktop is optional. Compose's MCP containers require writable `/data`;
+SQLite WAL and derived retrieval caches are intentionally allowed to write there.
+The container root remains read-only. See `VALIDATION.md` for Docker limitations.
 
-## Credentials and media
 
-All model calls use OpenRouter. Copy `.env.example` to `.env` and set
-`OPENROUTER_API_KEY` (and optionally `AGENT_MODEL`) locally; a key can also be
-entered in **Model connection**, but agent retrieval only reads the `.env` key
-(see README, Known limits). No live paid model calls are part of installation.
+## Category schemas
 
-Media is not bundled. Speech transcription uses `mlx-whisper`, which only runs
-on Apple Silicon, and Role 2's pipeline runs it for every upload. From the code,
-preparing uploads on Windows is expected to fail at the transcription step; this
-has not been tested. Asking questions against an existing library prepared on a
-Mac does not need it.
-
-## Dependencies
-
-Install `requirements.txt`, the single dependency list; the whisper packages
-are skipped on Windows by a platform marker. CPU-only PyTorch is sufficient.
-`constraints-tested.txt` records Role 2's tested versions. Versions actually
-installed locally are captured in the ignored `requirements-windows.local.txt`.
-
-There is no npm build step: the current page is Role 2's plain HTML/CSS/JavaScript
-workspace. MCP runs in process. Docker Desktop is optional for local development;
-it is needed to run the Compose deployment with Prometheus/Grafana.
-
-The new `.gitignore` excludes `.venv`, credentials, imported media and runtime data.
-Editor configuration, launchers and this guide are reviewable uncommitted files.
-
-The first Windows test run exposed open SQLite handles during temporary database
-cleanup. Local compatibility changes now close the application connection after
-each transaction and release the graph checkpointer on shutdown or replacement.
-Agent tests explicitly release the checkpointer before removing their fixtures.
-These source/test changes are also uncommitted for team review.
-
-## Verified on 2 December 2026
-
-- Python 3.12.10; CPU-only PyTorch 2.15.0+cpu.
-- `pip check`: no broken requirements. A dry-run install of `requirements.txt`
-  found nothing missing.
-- Suite: **152 passed**, with optional pytest caching disabled. The app is
-  exercised in process through FastAPI's test client, including `/`, `/health`,
-  the Role 2 routes and the media-worker startup.
-- A real `start.py` subprocess was not started for this check.
-
-## Role 3 starting points
-
-Read `capstone/graph.py`, `capstone/models.py`, `capstone/role2_handoff.py`,
-`capstone/mcp_servers.py`, `capstone/reflexion.py`, `capstone/grants.py`,
-`tests/test_capstone.py`, and `evaluation/README.md`.
-Reproduce the baseline before changing behaviour. Keep held-out evaluation
-cases with Role 1.
+The same schema builder is available on Windows and Mac: select **New category**,
+add typed fields, and save. Built-in categories have default field definitions.
+Definitions and source values are stored in SQLite; Unicode category names and
+descriptions are covered by the tests. Existing RAG files remain readable, and
+new category fields populate when reprocessing with a key. No ASR package or
+platform-specific API is involved in editing schemas.

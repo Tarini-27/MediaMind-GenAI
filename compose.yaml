@@ -1,4 +1,6 @@
 name: gather
+# Library initialization, SQLite WAL and retrieval caches require writable /data.
+# The container root stays read-only; /models and /tmp hold model/runtime caches.
 x-gather: &gather
   build: .
   image: gather-local:0.2
@@ -28,19 +30,19 @@ services:
   knowledge:
     <<: *gather
     command: ["python", "-m", "capstone.mcp_servers", "knowledge", "--port", "8902"]
-    volumes: ["gather-data:/data:ro", "model-cache:/models"]
+    volumes: ["gather-data:/data", "model-cache:/models"]
     depends_on:
       api: {condition: service_healthy}
   validation:
     <<: *gather
     command: ["python", "-m", "capstone.mcp_servers", "validation", "--port", "8903"]
-    volumes: ["gather-data:/data:ro"]
+    volumes: ["gather-data:/data"]
     depends_on:
       api: {condition: service_healthy}
   actions:
     <<: *gather
     command: ["python", "-m", "capstone.mcp_servers", "actions", "--port", "8904"]
-    volumes: ["gather-data:/data:ro"]
+    volumes: ["gather-data:/data"]
     depends_on:
       api: {condition: service_healthy}
   prometheus:

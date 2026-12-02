@@ -49,7 +49,15 @@ class SourcesData(BaseModel):
     sources: list[SourceHeader] = Field(default_factory=list)
 
 
+class CategoryValue(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
+    value: str | float | int | bool | list[str]
+    evidence_ids: list[str]
+
+
 class WholeSource(SourceHeader):
+    category_schema: dict = Field(default_factory=dict)
+    category_fields: dict[str, CategoryValue] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
     ingredients: list[Ingredient] = Field(default_factory=list)
     steps: list[SourcePoint] = Field(default_factory=list)

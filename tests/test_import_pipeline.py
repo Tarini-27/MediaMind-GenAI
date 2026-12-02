@@ -26,7 +26,8 @@ class PipelineTests(unittest.TestCase):
                 if payload['model']=='openai/gpt-4.1-mini':
                     value={'is_recipe':False,'title':'Broccoli recipe card','title_evidence_ids':[sid+':f0:visual'],
                            'summary':'A recipe card mentions broccoli.',
-                           'summary_evidence_ids':[sid+':f0:visual'], 'ingredients':[], 'steps':[], 'key_points':[]}
+                           'summary_evidence_ids':[sid+':f0:visual'], 'ingredients':[], 'steps':[], 'key_points':[],
+                           'category_fields':{f['name']:{'value':None,'evidence_ids':[]} for f in lib.category_schema('food')['fields']}}
                     return {'status':'completed','output_text':json.dumps(value)}
                 self.assertEqual(payload['model'],'google/gemini-3.1-flash-lite')
                 value={'frames':[{'id':'F0','description':'A recipe card.',

@@ -44,7 +44,11 @@ WRITE={'readOnlyHint':False,'destructiveHint':False,'idempotentHint':True,'openW
 def search_passages(query:str,category:str='all',collection_id:str='',after:float=0,before:float=0,
                     defenses:bool=True,modality:str='multimodal',rerank:bool=True)->ToolResult:
     """Retrieve approved source evidence with passage IDs and saved dates."""
-    return ToolResult(data=role2_handoff.retrieve(query,category,collection_id,after,before,defenses,modality,rerank))
+    from fastmcp.server.dependencies import get_http_headers
+    from .connection import retrieval_key,current_key,HEADER
+    key=get_http_headers().get(HEADER) or current_key()
+    with retrieval_key(key):
+        return ToolResult(data=role2_handoff.retrieve(query,category,collection_id,after,before,defenses,modality,rerank))
 
 LIST_LIMIT=30
 READ_LIMIT=5
@@ -76,6 +80,8 @@ def read_sources(source_ids:list[str],category:str='all',collection_id:str='',af
         # The cap drops frame descriptions before speech and on-screen text, and never drops evidence linked to structured fields.
         # A video can have hundreds of mostly visual passages, so time order alone would keep only its opening seconds.
         linked={pid for f in fields.values() for item in f for pid in item['evidence']}
+        category_fields=source.get('category_fields',{})
+        linked.update(pid for item in category_fields.values() for pid in item['evidence'])
         ranked=[];quoted=set()
         for p in sorted(evidence,key=lambda p:(p['id'] not in linked,KIND_ORDER.get(p['kind'],2))):
             text=' '.join(p['text'].casefold().split())
@@ -85,9 +91,11 @@ def read_sources(source_ids:list[str],category:str='all',collection_id:str='',af
         chosen=[p for p in evidence if p['id'] in kept]
         for f in fields.values():
             for item in f:item['evidence']=[pid for pid in item['evidence'] if pid in kept]
+        category_fields={name:item for name,item in category_fields.items() if set(item['evidence'])<=kept}
         summary=source['summary']
         found.append({'source_id':sid,'title':source['title'],'category':source['category'],
-                      'summary_id':summary['id'] if summary else '',**fields,'warnings':source['warnings'],'evidence_truncated':len(ranked)>per})
+                      'summary_id':summary['id'] if summary else '',**fields,
+                      'category_schema':source.get('category_schema',{}),'category_fields':category_fields,'warnings':source['warnings'],'evidence_truncated':len(ranked)>per})
         passages.extend(([summary] if summary else [])+chosen)
     return ToolResult(data={'sources':found,'passages':passages,'missing':missing})
 
@@ -177,7 +185,13 @@ async def call_tool(name,args,budget,agent):
         # Remote read tools in Compose; write action stays in process so grants are
         # never sent over the network. The standalone write server is deny-by-default.
         target=os.environ.get('MCP_'+kind.upper()+'_URL') if kind!='actions' else None
-        async with Client(target or SERVERS[kind]) as client:
+        transport=target or SERVERS[kind]
+        if target and name=='search_passages':
+            from fastmcp.client.transports import StreamableHttpTransport
+            from .connection import current_key,HEADER
+            key=current_key()
+            transport=StreamableHttpTransport(target,headers={HEADER:key} if key else {})
+        async with Client(transport) as client:
             result=await client.call_tool(name,args)
             structured=result.structured_content
             if not structured:

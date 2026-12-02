@@ -65,7 +65,10 @@ class Context:
     lessons_enabled:bool=True
 
 
-def tool(runtime,agent,name,args):return invoke(name,args,runtime.context.budget,agent)
+def tool(runtime,agent,name,args):
+    from .connection import retrieval_key
+    with retrieval_key(runtime.context.models.key):
+        return invoke(name,args,runtime.context.budget,agent)
 
 # Shared by the team writer and the single agent so C1 and C2 differ in structure, not answer rules.
 ANSWER_RULES=('Every fact claim must be fully supported by cited passages. Do not invent quantities, dates, prices, nutrition or health advice. '
