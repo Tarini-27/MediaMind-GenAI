@@ -105,3 +105,47 @@ def test_operation_names_for_reads_and_writes():
     assert operation(NS(mode="approve", input={"proposal_id": "p1"}, events=ev, case_id=None)) == ("edit item", "rec7 · Paneer wrap")
     assert operation(NS(mode="approve", input={"proposal_id": "p1"}, events=ev[:1], case_id=None)) == ("edit item", "proposal p1")
     assert operation(NS(mode="ask_eval", input={}, events=[], case_id="query-3"))[0] == "eval ask_eval"
+
+
+def test_request_response_and_tool_content_are_in_the_trace_scrubbed(spans):
+    r = client.post("/ask", json={"user_id": "demo", "question": "salad for priya@example.com"}).json()
+    s = by_name(spans)
+    root = s["run: search"].attributes
+    assert "[EMAIL]" in root["mediamind.request"] and "priya@" not in root["mediamind.request"]
+    assert "answer" in root["mediamind.response"]
+    assert r["run_id"]
+
+
+def test_model_and_tool_calls_carry_request_and_reply(spans):
+    from mediamind.config import get_config
+    from mediamind.runs import Run
+    run_ = Run(user_id="demo", mode="ask", cfg=get_config(), input={"question": "q"})
+    run_.add_llm(model="m", agent="writer", tokens_in=10, tokens_out=2, cost_usd=0.0, latency_ms=5,
+                 prompt={"instruction": "answer", "input": {"key": "sk-or-v1-" + "a" * 40}}, response={"claims": []})
+    run_.add_tool(agent="retriever", tool="search_passages", outcome="ok", latency_ms=3,
+                  args={"query": "call 9876543210"}, result={"passages": [{"text": "200 g paneer"}]})
+    run_.status, run_.output = "ok", {"answer": "a"}
+    otel.export_run(run_)
+    s = by_name(spans)
+    llm, tool = s["llm m"].attributes, s["tool search_passages"].attributes
+    assert '"instruction": "answer"' in llm["gen_ai.prompt"] and "[SECRET]" in llm["gen_ai.prompt"]
+    assert "sk-or-v1-aaaa" not in llm["gen_ai.prompt"] and '"claims"' in llm["gen_ai.completion"]
+    assert "[PHONE]" in tool["mediamind.tool.args"] and "200 g paneer" in tool["mediamind.tool.result"]
+
+
+def test_approved_payload_is_in_the_trace(spans):
+    from mediamind.api import store
+    rid = store.save_item({"user_id": "demo", "media": "x.png", "category": "other", "title": "before"})["id"]
+    p = client.post(f"/items/{rid}/update", json={"user_id": "demo", "title": "after"}).json()
+    client.post(f"/approvals/{p['proposal_id']}/approve", json={"user_id": "demo"})
+    root = by_name(spans)["run: edit item"].attributes
+    assert '"title": "after"' in root["mediamind.payload"] and '"before"' in root["mediamind.payload"]
+
+
+def test_capture_content_off_sends_numbers_only(spans, monkeypatch):
+    from mediamind.config import get_config
+    monkeypatch.setattr(get_config().tracing, "capture_content", False)
+    client.post("/ask", json={"user_id": "demo", "question": "salad"})
+    for sp in spans.get_finished_spans():
+        assert not {"mediamind.request", "mediamind.response", "mediamind.tool.args", "mediamind.tool.result",
+                    "gen_ai.prompt", "gen_ai.completion"} & set(sp.attributes)

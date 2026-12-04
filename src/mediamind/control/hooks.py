@@ -51,7 +51,7 @@ def call_tool(cfg: Config, budget: RunBudget | None = None, *, agent: str, tool:
 
     def done(outcome: str, result: Any, error: str | None = None) -> Any:
         if run:
-            run.add_tool(agent=agent, tool=tool, outcome=outcome, args=args, error=error,
+            run.add_tool(agent=agent, tool=tool, outcome=outcome, args=args, error=error, result=result,
                          latency_ms=round((time.perf_counter() - t0) * 1000, 1))
         log.info("tool=%s agent=%s user=%s outcome=%s args=%s", tool, agent, user_id, outcome, scrub(str(args)))
         return result

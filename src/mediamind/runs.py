@@ -122,10 +122,11 @@ class Run:
             metrics.RUN_COST.labels(model).inc(cost_usd)
 
     def add_tool(self, *, agent: str, tool: str, outcome: str, latency_ms: float,
-                 args: Any = None, error: str | None = None) -> None:
+                 args: Any = None, error: str | None = None, result: Any = None) -> None:
         with self._lock:
             self.tool_calls += 1
-        self.event("tool", tool, agent=agent, outcome=outcome, latency_ms=latency_ms, args=args, error=error)
+        content = {"result": result} if self.cfg.tracing.capture_content and result is not None else {}
+        self.event("tool", tool, agent=agent, outcome=outcome, latency_ms=latency_ms, args=args, error=error, **content)
         metrics.TOOL_CALLS.labels(tool, outcome).inc()
         metrics.STEP_SECONDS.labels(agent or "unknown", "tool").observe((latency_ms or 0) / 1000)
 

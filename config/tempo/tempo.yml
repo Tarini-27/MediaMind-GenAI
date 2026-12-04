@@ -6,6 +6,8 @@ server:
   log_level: warn
 
 distributor:
+  # span attributes hold model prompts/replies and tool results (scrubbed); the 2 KB default cuts them off
+  max_attribute_bytes: 16384
   receivers:
     otlp:
       protocols:

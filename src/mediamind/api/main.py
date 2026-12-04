@@ -674,6 +674,7 @@ def approve(pid: str, body: DecisionIn, request: Request):
             raise HTTPException(409, f"no writer for {current.action!r}")
         p = _guard(lambda: gate.approve(pid, uid))
         run.event("approval", "approved", proposal_id=pid, hash=p.approved_hash, action=p.action,
+                  payload=p.payload if get_config().tracing.capture_content else None,   # what was approved
                   signed_by_key=(p.approval_sig or ":").split(":")[0])     # key id only; never the key or the MAC
         rec = _guard(lambda: gate.execute(pid, uid, writer))
         run.event("approval", "executed", proposal_id=pid, action=p.action, record_id=rec["id"],

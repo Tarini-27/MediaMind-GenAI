@@ -55,8 +55,19 @@ def _attrs(d: dict) -> dict:
     for k, v in d.items():
         if v is None:
             continue
-        out[k] = v if isinstance(v, (str, bool, int, float)) else str(v)[:500]
+        out[k] = v if isinstance(v, (str, bool, int, float)) else str(v)[:2000]
     return out
+
+
+def _content(value, limit: int) -> str | None:
+    """A request, reply or payload as JSON text for a span attribute: PII and secrets scrubbed, strings truncated."""
+    if value is None:
+        return None
+    import json
+
+    from mediamind.runs import _clean
+    text = value if isinstance(value, str) else json.dumps(_clean(value, limit), ensure_ascii=False, default=str)
+    return text if len(text) <= 4 * limit else text[: 4 * limit] + "…"
 
 
 def export_run(run) -> str | None:
@@ -112,6 +123,17 @@ def _export(tracer, run) -> str:
         "mediamind.llm_calls": run.llm_calls, "mediamind.tool_calls": run.tool_calls,
         "gen_ai.usage.input_tokens": run.tokens_in, "gen_ai.usage.output_tokens": run.tokens_out,
         "mediamind.cost_usd": round(run.cost_usd, 8), "mediamind.error": run.error}))
+    capture = c.tracing.capture_content
+    lim = c.tracing.max_field_chars
+    if capture:                                   # what was asked and what came back (or what was approved)
+        out = run.output if isinstance(run.output, dict) else {}
+        approved = next((e for e in run.events if e["type"] == "approval" and e["name"] == "approved"), {})
+        root.set_attributes(_attrs({
+            "mediamind.request": _content(run.input, lim),
+            "mediamind.response": _content({k: out.get(k) for k in ("answer", "citations", "blocked", "unknowns", "warnings",
+                                                                    "action", "id") if k in out} or None, lim),
+            "mediamind.payload": _content(approved.get("payload"), lim),
+        }))
     root_ctx = trace.set_span_in_context(root)
 
     # agent nodes: each "agent" event marks the END of a graph node; it started where the previous one ended
@@ -141,10 +163,16 @@ def _export(tracer, run) -> str:
                 a = {"gen_ai.operation.name": "chat", "gen_ai.request.model": e["name"],
                      "gen_ai.usage.input_tokens": e.get("tokens_in"), "gen_ai.usage.output_tokens": e.get("tokens_out"),
                      "mediamind.cost_usd": e.get("cost_usd"), "mediamind.agent": e.get("agent"), "error.type": e.get("error")}
+                if capture:                       # the request sent to the model and its reply
+                    a["gen_ai.prompt"] = _content(e.get("prompt"), lim)
+                    a["gen_ai.completion"] = _content(e.get("response"), lim)
                 bad = bool(e.get("error"))
             else:
                 a = {"mediamind.tool": e["name"], "mediamind.agent": e.get("agent"),
                      "mediamind.outcome": e.get("outcome"), "error.type": e.get("error")}
+                if capture:                       # the tool's arguments and what it returned
+                    a["mediamind.tool.args"] = _content(e.get("args"), lim)
+                    a["mediamind.tool.result"] = _content(e.get("result"), lim)
                 bad = e.get("outcome") != "ok"
             s = tracer.start_span(f"{kind} {e['name']}", context=parent_for(start), start_time=ns(start),
                                   attributes=_attrs(a))

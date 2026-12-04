@@ -218,16 +218,20 @@ class TracedModels(Models):
         if run and (reason := run.over_budget()):
             raise ValueError(f"run budget reached: {reason}")
         n0 = len(self.budget.trace)
+        reply: Any = None
         try:
-            return super().json(instruction, payload)
+            reply = super().json(instruction, payload)
+            return reply
         finally:
             if run:
                 for e in self.budget.trace[n0:]:
                     if e.get("type") == "model_call":
+                        # request and reply go into the trace (scrubbed and truncated when the trace is written)
                         run.add_llm(model=e.get("model") or self.model, agent=e.get("agent") or "agent",
                                     tokens_in=e.get("prompt_tokens", 0), tokens_out=e.get("completion_tokens", 0),
                                     cost_usd=e.get("cost_usd"), latency_ms=e.get("latency_ms", 0),
-                                    error=e.get("error_type") or None, prompt=instruction[:400])
+                                    error=e.get("error_type") or None,
+                                    prompt={"instruction": instruction, "input": payload}, response=reply)
 
 
 # ------------------------------------------------------------------ tool calls -> our hooks
