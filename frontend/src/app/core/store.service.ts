@@ -13,8 +13,12 @@ export const CATEGORIES: { id: Category; label: string }[] = [
   { id: 'other', label: 'Other' },
 ];
 
-function readNum(key: string, fallback: number): number {
-  try { const n = Number(localStorage.getItem(key)); return Number.isFinite(n) && n >= 320 ? n : fallback; } catch { return fallback; }
+function readNum(key: string, fallback: number, min = 320): number {
+  try {
+    const raw = localStorage.getItem(key);
+    const n = Number(raw);
+    return raw !== null && Number.isFinite(n) && n >= min ? n : fallback;
+  } catch { return fallback; }
 }
 
 function readFlag(key: string): boolean {
@@ -41,6 +45,8 @@ export class Store {
   readonly activeChat = signal<number | null>(null);
   /** Width of the item panel on the right (px); dragged by the user, remembered in this browser. */
   readonly detailWidth = signal(readNum('mm.detailWidth', 440));
+  /** Width of the left menu (px) when expanded; dragged by the user, remembered in this browser. */
+  readonly navWidth = signal(readNum('mm.navWidth', 220, 180));
   /** Side nav collapsed to icons; remembered in this browser. */
   readonly navCollapsed = signal(readFlag('mm.navCollapsed'));
   readonly collections = signal<Collection[]>([]);    // the user's own named collections
@@ -149,6 +155,12 @@ export class Store {
       if (this.activeChat() === c.id) this.goHome();
       void this.loadHistory();
     } catch { this.notify('Could not delete that chat'); }
+  }
+
+  setNavWidth(px: number) {
+    const w = Math.round(Math.min(Math.max(px, 180), Math.min(420, window.innerWidth * 0.35)));
+    this.navWidth.set(w);
+    try { localStorage.setItem('mm.navWidth', String(w)); } catch { /* storage is optional */ }
   }
 
   setDetailWidth(px: number) {
