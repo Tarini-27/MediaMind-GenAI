@@ -1,4 +1,5 @@
-FROM node:22-alpine AS build
+# build stage runs natively on the build machine (no emulation when publishing arm64 images): its output is plain files
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci

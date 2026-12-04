@@ -4,8 +4,27 @@
 have it classified and extracted into structured records, approve every save, then ask questions in plain language and
 get cited answers. For videos, the answer will point to the moment that matters (a timestamp in the transcript).
 
-GenAI capstone project (team of 4). This repo is the **foundation scaffold**: the control layer, API and
-frontend are real and tested; the retrieval and agent layers are **stubs** that Roles 2 and 3 replace.
+GenAI capstone project (team of 4): Role 2's library (media processing, retrieval) and Role 3's agents run inside
+this app, under Role 4's controls (guardrails, signed approvals, tracing, monitoring).
+
+## Run it (one command)
+
+Needs Docker Desktop. From the repo folder:
+
+```
+docker compose up
+```
+
+Then open **http://localhost:4200** (app), http://localhost:3000 (Grafana dashboards), http://localhost:9090 (Prometheus alerts).
+
+- **First start** downloads the local models once (~1.5 GB: CLIP, MiniLM, Whisper), then starts the API, the app,
+  Prometheus, Tempo and Grafana. Later starts take seconds. `-d` runs it in the background; `docker compose down` stops it.
+- **Model answers:** put your key in a `.env` file next to `docker-compose.yml`: `OPENROUTER_API_KEY=...`
+  (see `.env.example`). Without it the app still starts and answers with quoted excerpts.
+- **Prebuilt images:** GitHub Actions (`.github/workflows/images.yml`) publishes `ghcr.io/tarini-27/mediamind-api` and
+  `-frontend` on every push to `role4`/`main`, so `docker compose up` downloads them instead of building. If they
+  can't be pulled (private package, offline), Compose builds them locally (slower the first time).
+- **Changed the code yourself?** `docker compose up --build` rebuilds from your files instead of using the published images.
 
 ---
 
@@ -29,7 +48,7 @@ frontend are real and tested; the retrieval and agent layers are **stubs** that 
 | Library database (SQLite) | Done, tested | Schema for users, items, collections and the approval queue; records and pending approvals survive restarts |
 | Monitoring | Done; alerts unit-tested and fired live | Grafana dashboard provisioned on start (cost, completion, latency per agent, guardrail trips, tool errors, human in the loop, **traces**) and 6 Prometheus alerts with runbooks, following the monitoring lecture (Key Dashboards & Alerts) |
 | Distributed tracing (OpenTelemetry) | Done, tested against a real Tempo | Every run is also sent to **Grafana Tempo** as a trace: one span per agent node, model call (`gen_ai.*` attributes: model, tokens) , tool call and guardrail decision. Searchable in Grafana by status, case ID or duration; opens as a waterfall. The JSON trace stores its `otel_trace_id` |
-| Docker Compose | Wired, first full run pending | `docker compose up --build` starts the API and Angular (nginx); `--profile monitoring` adds Prometheus and Grafana |
+| Docker Compose | Done | **One command:** `docker compose up` starts the model download (once), API, Angular (nginx), Prometheus, Tempo and Grafana; images prebuilt by GitHub Actions |
 | Tests | 157 passing | Approval gate, guardrails, hooks, API flows, uploads and video, database, run tracing, config, and the agent team inside the app (with a fake model) |
 | Agents (Role 3) + library/RAG (Role 2), from `role2-integration-dec2` | **Integrated** | Unchanged in `src/mediamind/agents`, `library`, `security`: supervisor, retriever, writer, verifier; media processing (Whisper, Gemini Flash Lite, CLIP), hybrid search, FastMCP tools. Runs inside this app through `mediamind/agent_team.py` under our controls (see "Agents inside this app") |
 | Model guardrail | Done, tested | `guardrails.classifier`: gpt-oss-safeguard (our injection policy) and/or Llama Guard 4 on the question **and on text retrieved from saved media**; fails closed |
@@ -188,7 +207,7 @@ docker compose up --build
 ```
 In Docker the database lives in a Docker volume (`mediamind-state`), because SQLite is slow or hangs on a folder shared from Windows. Media, uploads and traces stay in `./data`. `docker compose down -v` deletes the volume and so the database; the app reseeds the demo data on the next start.
 App on `:4200`, API on `:8000`. Monitoring is opt-in, because its images are large downloads:
-`docker compose --profile monitoring up --build` adds Prometheus on `:9090` and Grafana on `:3000`.
+`docker compose up` also starts Prometheus on `:9090`, Tempo, and Grafana on `:3000`.
 
 ### Monitoring (Grafana dashboard and alerts)
 Open **http://localhost:3000**: the dashboard *MediaMind: agent monitoring* loads on its own (no login, read-only). **http://localhost:9090/alerts** lists every alert with its state and runbook step. The design follows the monitoring lecture's *Key Dashboards & Alerts* slide:

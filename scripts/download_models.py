@@ -1,6 +1,6 @@
 """One-time setup: the local models Role 2's library needs to prepare new media.
 
-    python scripts/download_models.py
+    python scripts/download_models.py            (docker compose up runs this automatically: service "models")
 
 Downloads into data/models/ (gitignored, about 1.1 GB), where the library looks for them:
     clip-vit-base-patch32   image/frame embeddings (visual search)
@@ -22,7 +22,7 @@ MODELS = {
 # Weights in one format are enough; skip the duplicate TensorFlow/Flax/ONNX copies.
 SKIP = ["*.h5", "*.msgpack", "*.ot", "onnx/*", "openvino/*", "tf_model*", "flax_model*", "rust_model*"]
 
-if __name__ == "__main__":
+def main() -> None:
     for folder, repo in MODELS.items():
         target = ROOT / "data" / "models" / folder
         if (target / "config.json").exists():
@@ -36,7 +36,20 @@ if __name__ == "__main__":
     import os
     voice = os.environ.get("VOICE_WHISPER_MODEL", "small")
     print(f"get     faster-whisper {voice} (voice questions) -> HF cache {os.environ.get('HF_HOME', '~/.cache/huggingface')}")
-    from faster_whisper import WhisperModel
-    WhisperModel(voice, device="cpu", compute_type="int8")
+    from faster_whisper import download_model
+    download_model(voice)                       # into the HF cache; already there = no download
     print(f"ok      faster-whisper {voice}")
-    print("Done. Restart the API; failed items can be retried from the library (or re-uploaded).")
+    print("Done. Failed items can be retried from the library (POST /library/retry) or re-uploaded.")
+
+
+if __name__ == "__main__":
+    import sys
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001
+        if "--soft" not in sys.argv:
+            raise
+        # docker compose up: never block the app on a download (offline, proxy...). Searching works; new uploads
+        # can't be processed until the models are there (rerun this script, then POST /library/retry).
+        print(f"WARNING: model download failed ({type(e).__name__}: {e}). The app starts anyway; "
+              "rerun: docker compose run --rm models")

@@ -1,8 +1,21 @@
-# docker compose up --build                        -> the app: API + Angular frontend
-# docker compose --profile monitoring up --build   -> the app plus Prometheus and Grafana (Day 9)
-# Monitoring is opt-in because its images are large downloads the app itself doesn't need.
+# One command starts everything:   docker compose up        (add -d to run in the background)
+#   app http://localhost:4200 · API :8000 · Grafana :3000 · Prometheus :9090
+# First start downloads the local models (~1.5 GB, once). Put OPENROUTER_API_KEY in .env for model answers;
+# without it the app still starts and answers with quoted excerpts.
 services:
+  models:                        # one-off: fetches CLIP, MiniLM and Whisper if missing, then exits
+    image: ghcr.io/tarini-27/mediamind-api:${MEDIAMIND_TAG:-latest}
+    build: .
+    command: ["python", "scripts/download_models.py", "--soft"]
+    environment:
+      HF_HOME: /app/state/hf-cache
+    volumes:
+      - ./data:/app/data
+      - mediamind-state:/app/state
+    restart: "no"
+
   api:
+    image: ghcr.io/tarini-27/mediamind-api:${MEDIAMIND_TAG:-latest}   # prebuilt by GitHub Actions; built locally if unavailable
     build: .
     ports: ["8000:8000"]
     env_file:                    # your keys; optional so a fresh clone still starts
@@ -22,11 +35,13 @@ services:
       ROLE2_WORKSPACE_CONFIG: /app/config/workspace.json
       # Whisper weights (videos and voice questions) download once, into the volume, not into each new container
       HF_HOME: /app/state/hf-cache
-      # Runs are also sent as OpenTelemetry traces to Tempo (monitoring profile). Without Tempo they are dropped quietly.
+      # Runs are also sent as OpenTelemetry traces to Tempo. If Tempo is down they are dropped quietly.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
     volumes:
       - ./data:/app/data
       - mediamind-state:/app/state
+    depends_on:
+      models: {condition: service_completed_successfully}
     healthcheck:                 # the frontend waits for this; the first start can be slow
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       start_period: 60s          # failures in the first minute don't count
@@ -35,13 +50,13 @@ services:
       retries: 12
 
   frontend:                      # Angular, served by nginx; /api/* is proxied to the api service
+    image: ghcr.io/tarini-27/mediamind-frontend:${MEDIAMIND_TAG:-latest}
     build: ./frontend
     ports: ["4200:80"]
     depends_on:
       api: {condition: service_healthy}
 
   prometheus:                    # scrapes /metrics every 15 s and evaluates the alerts (config/prometheus/alerts.yml)
-    profiles: [monitoring]
     image: prom/prometheus:v3.5.0
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -49,14 +64,12 @@ services:
     ports: ["9090:9090"]         # http://localhost:9090/alerts shows each alert and its runbook
 
   tempo-init:                    # one-off: Tempo runs as user 10001, a new volume belongs to root
-    profiles: [monitoring]
     image: grafana/tempo:2.8.2
     user: root
     entrypoint: ["chown", "10001:10001", "/var/tempo"]
     volumes: [tempo-data:/var/tempo]
 
   tempo:                         # stores run traces (OpenTelemetry); Grafana shows them as waterfalls
-    profiles: [monitoring]
     image: grafana/tempo:2.8.2
     depends_on:
       tempo-init: {condition: service_completed_successfully}
@@ -67,7 +80,6 @@ services:
     ports: ["3200:3200"]         # Tempo's API (Grafana uses it inside Docker; published for curl checks)
 
   grafana:                       # http://localhost:3000: dashboard "MediaMind: agent monitoring", ready on start
-    profiles: [monitoring]
     image: grafana/grafana:12.1.0
     ports: ["3000:3000"]
     environment:
