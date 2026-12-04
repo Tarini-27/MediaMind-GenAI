@@ -15,6 +15,7 @@ os.environ["MEDIAMIND_RUNNER"] = "stub"
 os.environ["CITATION_INDEX_DIR"] = os.path.join(_tmp, "library")
 os.environ["KNOWLEDGE_DATA_DIR"] = os.path.join(_tmp, "agents")
 os.environ["MEDIAMIND_LIBRARY_WORKERS"] = "off"
+os.environ["MEDIAMIND_VOICE_PRELOAD"] = "off"      # no speech model download in tests
 os.environ["MEDIAMIND_RERANK"] = "off"           # the model reranker needs a key; tests use keyword search
 _ws = os.path.join(_tmp, "workspace.json")
 with open(_ws, "w") as _f:

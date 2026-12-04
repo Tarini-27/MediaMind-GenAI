@@ -11,6 +11,7 @@ import logging
 import asyncio
 import os
 import tempfile
+import threading
 import shutil
 import time
 import uuid
@@ -43,7 +44,10 @@ log = logging.getLogger("mediamind.api")
 
 @asynccontextmanager
 async def _lifespan(_app):
-    """Start Role 2's media workers (library processing) when the agents are loaded; stop them on shutdown."""
+    """Start Role 2's media workers (library processing) when the agents are loaded; stop them on shutdown.
+    Also warms up the voice model in the background."""
+    if os.environ.get("MEDIAMIND_VOICE_PRELOAD", "on") != "off":
+        threading.Thread(target=_warm_voice, name="voice-warmup", daemon=True).start()
     if _agents is None or os.environ.get("MEDIAMIND_LIBRARY_WORKERS", "on") == "off":
         yield
         return
@@ -366,13 +370,40 @@ VOICE_MAX_SECONDS = 30
 LANG_NAMES = {"en": "English", "hi": "Hindi", "mr": "Marathi"}
 
 
+VOICE = {"status": "idle", "error": None}       # idle | loading | ready | error (the speech model for voice questions)
+
+
+def _voice_model_name() -> str:
+    return os.environ.get("VOICE_WHISPER_MODEL", "small")      # small: fast on CPU, multilingual, can translate
+
+
+def _warm_voice() -> None:
+    """Download (first time, ~460 MB into HF_HOME) and load the voice model in the background at startup,
+    so the first spoken question does not wait for it."""
+    VOICE.update(status="loading", error=None)
+    try:
+        from mediamind.library.speech_backend import faster_model
+        faster_model(_voice_model_name())
+        VOICE.update(status="ready")
+        log.info("voice model %s ready", _voice_model_name())
+    except Exception as e:  # noqa: BLE001
+        VOICE.update(status="error", error=f"{type(e).__name__}: {e}"[:300])
+        log.exception("voice model could not be loaded")
+
+
 def _whisper(path: str, language: str | None, task: str):
-    """Local Whisper (the library's own CPU loader). Returns (text, info). Loads on first use only."""
+    """Local Whisper (the library's own CPU loader). Returns (text, info)."""
     from mediamind.library.speech_backend import faster_model
-    model = faster_model(os.environ.get("VOICE_WHISPER_MODEL", "small"))   # small: fast on CPU, can translate
+    model = faster_model(_voice_model_name())
     segments, info = model.transcribe(path, language=language, task=task, vad_filter=True,
                                       condition_on_previous_text=False, temperature=0.0)
     return " ".join(s.text.strip() for s in segments).strip(), info
+
+
+@app.get("/voice/status")
+def voice_status():
+    """Whether the voice model is ready (the mic button shows a hint while it loads)."""
+    return {"status": VOICE["status"], "model": _voice_model_name(), "error": VOICE["error"]}
 
 
 @app.post("/voice/transcribe")
@@ -391,10 +422,18 @@ async def voice_transcribe(request: Request, audio: UploadFile = File(...)):
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+        if VOICE["status"] == "loading":
+            raise HTTPException(503, "The speech model is still loading (the first start downloads about 460 MB). "
+                                     "Try again in a minute.")
+        if VOICE["status"] == "error":
+            raise HTTPException(503, f"The speech model could not be loaded: {VOICE['error']}")
         try:
             text, info = await asyncio.to_thread(_whisper, path, None, "transcribe")
         except ImportError as e:
             raise HTTPException(503, "speech-to-text is not installed (faster-whisper)") from e
+        except Exception as e:  # noqa: BLE001  (bad audio, model failure): say what happened, log the details
+            log.exception("voice transcription failed")
+            raise HTTPException(500, f"Transcription failed ({type(e).__name__}). Details are in the API log.") from e
         if getattr(info, "duration", 0) > VOICE_MAX_SECONDS + 1:
             raise HTTPException(413, f"recording too long (max {VOICE_MAX_SECONDS} s)")
         if not text:

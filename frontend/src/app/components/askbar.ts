@@ -210,7 +210,11 @@ export class Askbar {
       this.box()?.nativeElement.focus();
     } catch (e: any) {
       const d = e?.error?.detail;
-      this.voiceError.set(typeof d === 'string' ? d : 'Could not transcribe that. Is the API running?');
+      const st = e?.status ?? 0;
+      this.voiceError.set(typeof d === 'string' ? d
+        : st === 0 ? "Can't reach the API. Is it running? (docker compose ps)"
+        : st === 502 || st === 504 ? 'The server took too long: the speech model may still be downloading. Try again in a minute.'
+        : `Transcription failed (HTTP ${st}). See: docker compose logs api --tail 40`);
     } finally {
       this.voice.set('idle');
     }

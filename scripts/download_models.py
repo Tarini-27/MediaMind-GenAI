@@ -6,8 +6,9 @@ Downloads into data/models/ (gitignored, about 1.1 GB), where the library looks 
     clip-vit-base-patch32   image/frame embeddings (visual search)
     multilingual-minilm     multilingual text embeddings
 Docker uses the same files: ./data is mounted into the API container.
-Speech-to-text (faster-whisper) downloads its own weights on the first video with audio;
-set FASTER_WHISPER_MODEL=small in .env for a smaller, faster model.
+Also downloads the faster-whisper model for voice questions (VOICE_WHISPER_MODEL, default small, ~460 MB) into the
+Hugging Face cache (Docker: the mediamind-state volume). The library's speech-to-text for videos downloads its own
+weights on the first video with audio; set FASTER_WHISPER_MODEL=small in .env for a smaller, faster model.
 """
 from pathlib import Path
 
@@ -30,4 +31,12 @@ if __name__ == "__main__":
         print(f"get     {repo} -> {target}")
         snapshot_download(repo, local_dir=target, ignore_patterns=SKIP)
         print(f"ok      {folder}")
+    # Whisper for voice questions (and the library's speech-to-text): faster-whisper fetches it into HF_HOME,
+    # which in Docker is the mediamind-state volume, so the API finds it there.
+    import os
+    voice = os.environ.get("VOICE_WHISPER_MODEL", "small")
+    print(f"get     faster-whisper {voice} (voice questions) -> HF cache {os.environ.get('HF_HOME', '~/.cache/huggingface')}")
+    from faster_whisper import WhisperModel
+    WhisperModel(voice, device="cpu", compute_type="int8")
+    print(f"ok      faster-whisper {voice}")
     print("Done. Restart the API; failed items can be retried from the library (or re-uploaded).")
