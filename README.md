@@ -186,6 +186,9 @@ docker compose run --rm api python -m pytest tests_team -q   # Role 2/3's own 21
 Tests run in a temporary copy (own database, library, config; nothing sent to Tempo), so they never touch your data
 and don't depend on the app's current mode. Add `--junitxml=data/test-report.xml` to keep a report. CI
 (`.github/workflows/ci.yml`) runs both suites, the Angular build and the promtool alert tests on every push.
+**Clean-machine check** (`.github/workflows/smoke.yml`, on every PR into `main`): a fresh VM runs `docker compose up`
+and checks the app, the API, a question through the agents, a blocked injection, Prometheus, Grafana's dashboards
+and the trace in Tempo. Green = "clone and `docker compose up`" works.
 
 | File | Covers |
 |---|---|

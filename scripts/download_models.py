@@ -43,7 +43,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    import os
     import sys
+    if os.environ.get("MEDIAMIND_SKIP_MODEL_DOWNLOAD", "0") not in ("", "0", "false", "off"):
+        print("Model download skipped (MEDIAMIND_SKIP_MODEL_DOWNLOAD). Searching works; processing new uploads needs them.")
+        sys.exit(0)
     try:
         main()
     except Exception as e:  # noqa: BLE001

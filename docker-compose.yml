@@ -9,6 +9,7 @@ services:
     command: ["python", "scripts/download_models.py", "--soft"]
     environment:
       HF_HOME: /app/state/hf-cache
+      MEDIAMIND_SKIP_MODEL_DOWNLOAD: ${MEDIAMIND_SKIP_MODEL_DOWNLOAD:-0}     # 1 = skip (CI smoke test)
     volumes:
       - ./data:/app/data
       - mediamind-state:/app/state
@@ -35,6 +36,7 @@ services:
       ROLE2_WORKSPACE_CONFIG: /app/config/workspace.json
       # Whisper weights (videos and voice questions) download once, into the volume, not into each new container
       HF_HOME: /app/state/hf-cache
+      MEDIAMIND_VOICE_PRELOAD: ${MEDIAMIND_VOICE_PRELOAD:-on}               # off = load the voice model on first use
       # Runs are also sent as OpenTelemetry traces to Tempo. If Tempo is down they are dropped quietly.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
     volumes:
