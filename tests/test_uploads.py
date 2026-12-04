@@ -18,9 +18,14 @@ FFMPEG_OK, FFMPEG_WHY = ffmpeg_status()      # installed AND allowed to run (Win
 HAS_FFMPEG = FFMPEG_OK
 
 
-def png() -> bytes:
+_n = iter(range(1, 10**6))
+
+
+def png(color=None) -> bytes:
+    """A real PNG; a different colour each call, because the same file can't be saved twice."""
+    k = next(_n)
     buf = io.BytesIO()
-    Image.new("RGB", (32, 32), (40, 120, 200)).save(buf, "PNG")
+    Image.new("RGB", (32, 32), color or (k % 256, (k // 256) % 256, 200)).save(buf, "PNG")
     return buf.getvalue()
 
 
@@ -168,3 +173,50 @@ def test_blocked_ffmpeg_gives_a_clear_message(monkeypatch):
     p = propose(ct="video/mp4", name="clip.mp4", size=4000)
     r = client.post(f"/uploads/{p['proposal_id']}/blob", params=U, content=b"\x00" * 4000)
     assert r.status_code == 400 and "refuses to run" in r.json()["detail"]
+
+
+
+def _save(data: bytes, user="up"):
+    p = client.post("/uploads/propose", json={"user_id": user, "filename": "a.png", "content_type": "image/png",
+                                              "size_bytes": len(data), "title": "Dup test", "category": "recipe"}).json()
+    up = client.post(f"/uploads/{p['proposal_id']}/blob", params={"user_id": user}, content=data,
+                     headers={"content-type": "image/png"})
+    return p, up
+
+
+def test_same_file_cannot_be_saved_twice():
+    data = png((7, 7, 7))
+    p, up = _save(data)
+    assert up.status_code == 200
+    assert client.post(f"/approvals/{p['proposal_id']}/approve", json=U).status_code == 200
+    p2, up2 = _save(data)                                    # same bytes, any file name
+    assert up2.status_code == 409 and "already saved as" in up2.json()["detail"]
+    assert client.get(f"/approvals", params=U).json() == [x for x in client.get("/approvals", params=U).json()
+                                                          if x["id"] != p2["proposal_id"]]   # refused proposal is gone
+
+
+def test_same_file_twice_in_approvals_is_refused():
+    data = png((9, 9, 9))
+    p1, up1 = _save(data)
+    assert up1.status_code == 200
+    p2, up2 = _save(data)
+    assert up2.status_code == 409 and "waiting in Approvals" in up2.json()["detail"]
+
+
+def test_other_users_and_deleted_items_do_not_block():
+    from mediamind.api import store
+    data = png((11, 11, 11))
+    p, _ = _save(data)
+    client.post(f"/approvals/{p['proposal_id']}/approve", json=U)
+    assert _save(data, user="up-other")[1].status_code == 200          # another user may save the same file
+    rec = store.find_by_file("up", __import__("hashlib").sha256(data).hexdigest())
+    store.soft_delete("up", rec["id"])
+    assert _save(data)[1].status_code == 200                           # deleted, so it can be saved again
+
+
+def test_old_items_get_fingerprints(tmp_path):
+    from mediamind.api import store
+    (tmp_path / "old.png").write_bytes(png((13, 13, 13)))
+    rec = store.save_item({"user_id": "up-old", "media": "old.png", "category": "other", "title": "old"})
+    assert store.backfill_file_hashes(tmp_path) >= 1
+    assert store.find_by_file("up-old", __import__("hashlib").sha256((tmp_path / "old.png").read_bytes()).hexdigest())["id"] == rec["id"]

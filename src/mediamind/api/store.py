@@ -64,13 +64,40 @@ def save_item(payload: dict) -> dict:
     with connect() as c:
         c.execute("INSERT OR IGNORE INTO users (id, created_at) VALUES (?, ?)", (payload["user_id"], ts))
         c.execute(
-            "INSERT INTO items (id, user_id, media, kind, thumb, category, title, tags, text, fields, confidence, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO items (id, user_id, media, kind, thumb, category, title, tags, text, fields, confidence, created_at, "
+            "sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (rid, payload["user_id"], payload["media"], payload.get("kind", "image"), payload.get("thumb"), payload["category"],
              payload["title"], json.dumps(payload.get("tags", [])), payload.get("text", ""),
-             json.dumps(payload.get("fields", {})), payload.get("confidence"), ts),
+             json.dumps(payload.get("fields", {})), payload.get("confidence"), ts, payload.get("sha256")),
         )
     return get_item(rid)  # type: ignore[return-value]
+
+
+def find_by_file(user_id: str, sha256: str) -> dict | None:
+    """The user's live item with exactly this file (same bytes), if any."""
+    with connect() as c:
+        r = c.execute("SELECT id FROM items WHERE user_id = ? AND sha256 = ? AND deleted_at IS NULL LIMIT 1",
+                      (user_id, sha256)).fetchone()
+    return get_item(r["id"]) if r else None
+
+
+def backfill_file_hashes(media_dir) -> int:
+    """Items saved before fingerprints existed: hash their files once, so duplicates of them are caught too."""
+    import hashlib
+    from pathlib import Path
+    n = 0
+    with connect() as c:
+        rows = c.execute("SELECT id, media FROM items WHERE sha256 IS NULL AND deleted_at IS NULL").fetchall()
+        for r in rows:
+            path = Path(media_dir) / r["media"]
+            if path.is_file():
+                h = hashlib.sha256()
+                with path.open("rb") as f:
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        h.update(chunk)
+                c.execute("UPDATE items SET sha256 = ? WHERE id = ?", (h.hexdigest(), r["id"]))
+                n += 1
+    return n
 
 
 CATEGORIES = ("recipe", "workout", "place", "learning", "other")

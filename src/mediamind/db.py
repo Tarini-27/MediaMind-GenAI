@@ -169,6 +169,9 @@ def init_db(seed: bool = True) -> None:
             conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
         if "run_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(searches)")}:
             conn.execute("ALTER TABLE searches ADD COLUMN run_id TEXT")     # chat history: reopen from the trace
+        if "sha256" not in {r["name"] for r in conn.execute("PRAGMA table_info(items)")}:
+            conn.execute("ALTER TABLE items ADD COLUMN sha256 TEXT")       # the file's fingerprint: no duplicate saves
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_items_user_sha ON items(user_id, sha256) WHERE deleted_at IS NULL")
         pcols = {r["name"] for r in conn.execute("PRAGMA table_info(proposals)")}
         for col in ("approved_at", "approval_sig"):          # signed approvals (older databases lack them)
             if col not in pcols:

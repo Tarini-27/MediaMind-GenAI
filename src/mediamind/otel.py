@@ -244,7 +244,9 @@ def _export(tracer, run) -> str:
                     a["mediamind.input"], a["mediamind.output"] = _summary_tool(_clean(e.get("args"), lim),
                                                                                 _clean(e.get("result"), lim))
                 bad = e.get("outcome") != "ok"
-            s = tracer.start_span(f"{kind} {e['name']}", context=parent_for(start), start_time=ns(start),
+            # nest by the END time: a call always ends inside its agent's node, while its start is derived from
+            # the latency and can round to just before the node began
+            s = tracer.start_span(f"{kind} {e['name']}", context=parent_for(stop), start_time=ns(start),
                                   attributes=_attrs(a))
             if bad:
                 s.set_status(Status(StatusCode.ERROR, str(e.get("error") or e.get("outcome"))[:200]))

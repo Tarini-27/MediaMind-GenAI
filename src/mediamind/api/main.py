@@ -46,6 +46,11 @@ log = logging.getLogger("mediamind.api")
 async def _lifespan(_app):
     """Start Role 2's media workers (library processing) when the agents are loaded; stop them on shutdown.
     Also warms up the voice model in the background."""
+    try:                                           # fingerprints for items saved before duplicate checks existed
+        if n := store.backfill_file_hashes(MEDIA_DIR):
+            log.info("fingerprinted %d saved files", n)
+    except Exception:  # noqa: BLE001
+        log.exception("could not fingerprint saved files")
     if os.environ.get("MEDIAMIND_VOICE_PRELOAD", "on") != "off":
         threading.Thread(target=_warm_voice, name="voice-warmup", daemon=True).start()
     if _agents is None or os.environ.get("MEDIAMIND_LIBRARY_WORKERS", "on") == "off":
@@ -551,11 +556,21 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _refuse_upload(pid: str, user_id: str, layer: str, reason: str):
+def _refuse_upload(pid: str, user_id: str, layer: str | None, reason: str, status: int = 400):
     shutil.rmtree(_pending(pid), ignore_errors=True)
     gate.reject(pid, user_id)
-    BLOCKS.labels(layer).inc()
-    raise HTTPException(400, reason)
+    if layer:
+        BLOCKS.labels(layer).inc()
+    raise HTTPException(status, reason)
+
+
+def _duplicate_of(user_id: str, sha256: str, pid: str) -> str | None:
+    """Why this file can't be saved again: already in the library, or already waiting in Approvals."""
+    if (rec := store.find_by_file(user_id, sha256)) is not None:
+        return f"This file is already saved as “{rec['title']}” ({rec['category']})."
+    if any(p.id != pid and p.action == "library.save" and p.payload.get("sha256") == sha256 for p in gate.pending(user_id)):
+        return "This file is already waiting in Approvals."
+    return None
 
 
 @app.post("/uploads/{pid}/blob")
@@ -583,6 +598,8 @@ async def upload_blob(pid: str, request: Request, user_id: str | None = None):
     path = folder / p.payload["media"]
     path.write_bytes(data)
     extra: dict[str, Any] = {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)}
+    if (why := _duplicate_of(user_id, extra["sha256"], pid)) is not None:    # same bytes = same file, whatever its name
+        _refuse_upload(pid, user_id, None, why, status=409)
 
     if is_video:
         usable, why = media.ffmpeg_status()
@@ -643,6 +660,8 @@ def _commit(pid: str, payload: dict[str, Any]) -> dict:
         raise ApprovalError("file not uploaded")
     if _sha256(src) != payload["sha256"]:
         raise ApprovalError("file changed after approval; nothing saved")
+    if (dup := store.find_by_file(payload["user_id"], payload["sha256"])) is not None:   # saved meanwhile
+        raise ApprovalError(f"already saved as “{dup['title']}”; nothing saved again")
     os.replace(src, MEDIA_DIR / payload["media"])
     if payload.get("thumb") and (folder / payload["thumb"]).exists():
         os.replace(folder / payload["thumb"], MEDIA_DIR / payload["thumb"])
