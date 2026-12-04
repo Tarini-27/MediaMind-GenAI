@@ -1,5 +1,7 @@
 import { Component, ElementRef, HostListener, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
+import { ApiService } from '../core/api.service';
 import { Store } from '../core/store.service';
 
 /** The main feature: a large, centred "ask" bar at the top of the middle column, where the agents answer.
@@ -40,6 +42,19 @@ import { Store } from '../core/store.service';
         @if (q() || store.query()) {
           <button type="button" class="x" (click)="clear()" aria-label="Clear search">✕</button>
         }
+        @if (micSupported) {
+          <button type="button" class="mic" [class.rec]="voice() === 'recording'" [class.busy]="voice() === 'transcribing'"
+                  (click)="toggleMic()" [disabled]="voice() === 'transcribing' || store.loading()"
+                  [attr.aria-label]="voice() === 'recording' ? 'Stop recording' : 'Ask by voice'"
+                  [title]="voice() === 'recording' ? 'Stop (' + left() + ' s left)' : 'Ask by voice: English, Hindi or Marathi'">
+            @if (voice() === 'transcribing') { <span class="spin" aria-hidden="true"></span> }
+            @else if (voice() === 'recording') { <span class="stop" aria-hidden="true"></span> }
+            @else {
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/>
+                <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none"/></svg>
+            }
+          </button>
+        }
         <kbd aria-hidden="true">/</kbd>
         <button class="go" [disabled]="!q().trim() || store.loading()">{{ store.loading() ? 'Asking…' : 'Ask' }}</button>
         @if (showSuggest()) {
@@ -53,6 +68,10 @@ import { Store } from '../core/store.service';
           </div>
         }
       </form>
+      @if (voice() === 'recording') { <p class="vnote live">Listening… speak your question, then press ■ ({{ left() }} s)</p> }
+      @else if (voice() === 'transcribing') { <p class="vnote">Transcribing on your server…</p> }
+      @else if (heard(); as h) { <p class="vnote">Heard in {{ h.lang }}: “{{ h.text }}”. Translated above, check it and press Ask.</p> }
+      @else if (voiceError(); as e) { <p class="vnote err">{{ e }}</p> }
       @if (!store.answer()) {
         <div class="chips" aria-label="Example questions">
           @for (e of examples; track e) { <button type="button" (click)="choose(e)">{{ e }}</button> }
@@ -78,6 +97,18 @@ import { Store } from '../core/store.service';
     .mag { color: var(--brand); font-size: 22px; line-height: 1; }
     input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 16px; color: var(--text); }
     input::placeholder { color: var(--muted); opacity: 1; }
+    .mic { width: 38px; height: 38px; flex: none; border: 0; border-radius: 50%; background: var(--brand-soft); color: var(--brand);
+      display: grid; place-items: center; cursor: pointer; }
+    .mic svg { width: 19px; height: 19px; fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+    .mic:hover { background: var(--brand); color: #fff; } .mic:disabled { opacity: .6; cursor: default; }
+    .mic.rec { background: #dc2626; color: #fff; animation: mmpulse 1.2s ease-in-out infinite; }
+    .stop { width: 12px; height: 12px; border-radius: 2px; background: #fff; }
+    .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+      animation: mmspin .8s linear infinite; }
+    @keyframes mmpulse { 0%, 100% { box-shadow: 0 0 0 0 #dc262666; } 50% { box-shadow: 0 0 0 8px #dc262600; } }
+    @keyframes mmspin { to { transform: rotate(360deg); } }
+    .vnote { margin: -2px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
+    .vnote.live { color: #dc2626; } .vnote.err { color: var(--warm); }
     .x { border: 0; background: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 6px; }
     kbd { font: 12px/1 inherit; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; }
     .go { height: 42px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--brand); color: #fff;
@@ -131,8 +162,59 @@ export class Askbar {
   examples = ['no-oven recipes', 'leg workouts for beginners', 'places to visit in Goa', 'high protein breakfast'];
   q = signal('');
   constructor() { effect(() => this.q.set(this.store.query())); }   // follow-up questions show here too
-  ask() { this.focused.set(false); if (this.q().trim()) this.store.search(this.q()); }
+  ask() { this.focused.set(false); this.heard.set(null); if (this.q().trim()) this.store.search(this.q()); }
   clear() { this.q.set(''); this.store.clearSearch(); this.focused.set(false); }
+
+  // ---- voice: record in the browser, transcribe (and translate) on our own server, fill the box for review
+  private api = inject(ApiService);
+  readonly micSupported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
+                          && typeof MediaRecorder !== 'undefined';
+  voice = signal<'idle' | 'recording' | 'transcribing'>('idle');
+  heard = signal<{ lang: string; text: string } | null>(null);
+  voiceError = signal<string | null>(null);
+  left = signal(30);
+  private rec: MediaRecorder | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  async toggleMic() {
+    if (this.voice() === 'recording') { this.rec?.stop(); return; }
+    this.heard.set(null); this.voiceError.set(null);
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { this.voiceError.set('Microphone blocked: allow it in the browser (address bar → site settings) and try again.'); return; }
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+      .find(t => MediaRecorder.isTypeSupported(t));
+    const chunks: Blob[] = [];
+    this.rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    this.rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    this.rec.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());                 // the mic light goes off at once
+      if (this.timer) { clearInterval(this.timer); this.timer = null; }
+      void this.send(new Blob(chunks, { type: this.rec?.mimeType || type || 'audio/webm' }));
+    };
+    this.rec.start();
+    this.voice.set('recording'); this.left.set(30);
+    this.timer = setInterval(() => {                             // hard stop at 30 s (the server's limit)
+      this.left.update(n => n - 1);
+      if (this.left() <= 0) this.rec?.stop();
+    }, 1000);
+  }
+
+  private async send(audio: Blob) {
+    if (audio.size < 1000) { this.voice.set('idle'); this.voiceError.set('That was too short, try again.'); return; }
+    this.voice.set('transcribing');
+    try {
+      const r = await firstValueFrom(this.api.transcribe(audio));
+      this.q.set(r.english || r.text);
+      if (r.language !== 'en') this.heard.set({ lang: r.language_name, text: r.text });
+      this.box()?.nativeElement.focus();
+    } catch (e: any) {
+      const d = e?.error?.detail;
+      this.voiceError.set(typeof d === 'string' ? d : 'Could not transcribe that. Is the API running?');
+    } finally {
+      this.voice.set('idle');
+    }
+  }
 
   /** "/" anywhere (outside a text field) jumps to the ask bar, as in Gmail or GitHub. */
   @HostListener('document:keydown', ['$event'])

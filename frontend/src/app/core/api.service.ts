@@ -35,6 +35,14 @@ export class ApiService {
   history(q: string) { return this.http.get<string[]>('/api/history', { params: { q } }); }
   clearHistory() { return this.http.delete('/api/history'); }
 
+  /** Speak a question: transcribed (and translated to English if needed) on our own server. */
+  transcribe(audio: Blob) {
+    const form = new FormData();
+    const ext = audio.type.includes('ogg') ? 'ogg' : audio.type.includes('mp4') ? 'm4a' : 'webm';
+    form.append('audio', audio, `question.${ext}`);
+    return this.http.post<{ text: string; language: string; language_name: string; english: string }>('/api/voice/transcribe', form);
+  }
+
   /** Past chats, newest first. */
   chats() { return this.http.get<ChatSummary[]>('/api/chats'); }
   /** A past chat's answer, from its trace (the agents are not asked again). */

@@ -30,7 +30,7 @@ frontend are real and tested; the retrieval and agent layers are **stubs** that 
 | Monitoring | Done; alerts unit-tested and fired live | Grafana dashboard provisioned on start (cost, completion, latency per agent, guardrail trips, tool errors, human in the loop, **traces**) and 6 Prometheus alerts with runbooks, following the monitoring lecture (Key Dashboards & Alerts) |
 | Distributed tracing (OpenTelemetry) | Done, tested against a real Tempo | Every run is also sent to **Grafana Tempo** as a trace: one span per agent node, model call (`gen_ai.*` attributes: model, tokens) , tool call and guardrail decision. Searchable in Grafana by status, case ID or duration; opens as a waterfall. The JSON trace stores its `otel_trace_id` |
 | Docker Compose | Wired, first full run pending | `docker compose up --build` starts the API and Angular (nginx); `--profile monitoring` adds Prometheus and Grafana |
-| Tests | 151 passing | Approval gate, guardrails, hooks, API flows, uploads and video, database, run tracing, config, and the agent team inside the app (with a fake model) |
+| Tests | 157 passing | Approval gate, guardrails, hooks, API flows, uploads and video, database, run tracing, config, and the agent team inside the app (with a fake model) |
 | Agents (Role 3) + library/RAG (Role 2), from `role2-integration-dec2` | **Integrated** | Unchanged in `src/mediamind/agents`, `library`, `security`: supervisor, retriever, writer, verifier; media processing (Whisper, Gemini Flash Lite, CLIP), hybrid search, FastMCP tools. Runs inside this app through `mediamind/agent_team.py` under our controls (see "Agents inside this app") |
 | Model guardrail | Done, tested | `guardrails.classifier`: gpt-oss-safeguard (our injection policy) and/or Llama Guard 4 on the question **and on text retrieved from saved media**; fails closed |
 | E2 red team | Runner done; live run pending | `scripts/e2_redteam.py`: defences off / rules / rules + classifier, attack success per path, false blocks, task success, cost, 3 repeats |
@@ -230,6 +230,7 @@ Alert rules are tested without Docker: `promtool test rules config/prometheus/al
 | `POST /auth/login` | `{username, password}`: sets the cookie. Wrong password and unknown user give the same 401; 5 failures lock the name for 5 minutes (429) |
 | `POST /auth/logout` | Deletes the session on the server and the cookie |
 | `GET /auth/me` | `{user_id}` of the session, or 401 |
+| `POST /voice/transcribe` | Multipart `audio` (≤ 30 s, ≤ 5 MB): transcribed by local Whisper (`VOICE_WHISPER_MODEL`, default `small`) on this server; non-English speech is also translated to English. Returns `{text, language, language_name, english}`. The audio is deleted at once and the text is not logged; it only fills the ask box |
 | `GET /chats` | Past chats (question, time, run), newest first, for the side menu. Blocked questions are never kept |
 | `GET /chats/{id}` | Reopen a chat **without asking the agents again**: the answer, claims and citations come from its run's trace; cited items are looked up fresh (deleted ones left out) |
 | `DELETE /chats/{id}` | Delete one chat (`DELETE /history` deletes all) |

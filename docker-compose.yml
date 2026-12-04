@@ -20,6 +20,8 @@ services:
       CITATION_INDEX_DIR: /app/state/library
       KNOWLEDGE_DATA_DIR: /app/state/agents
       ROLE2_WORKSPACE_CONFIG: /app/config/workspace.json
+      # Whisper weights (videos and voice questions) download once, into the volume, not into each new container
+      HF_HOME: /app/state/hf-cache
       # Runs are also sent as OpenTelemetry traces to Tempo (monitoring profile). Without Tempo they are dropped quietly.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
     volumes:

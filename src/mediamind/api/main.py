@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import asyncio
 import os
+import tempfile
 import shutil
 import time
 import uuid
@@ -16,7 +18,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -357,6 +359,58 @@ def item_extracted(item_id: str, request: Request, user_id: str | None = None):
     except Exception as e:  # noqa: BLE001  (e.g. the file changed while reading: the UI just shows the status)
         log.warning("could not read extraction for %s: %s", item_id, e)
         return {"status": "unavailable"}
+
+
+VOICE_MAX_BYTES = 5 * 1024 * 1024
+VOICE_MAX_SECONDS = 30
+LANG_NAMES = {"en": "English", "hi": "Hindi", "mr": "Marathi"}
+
+
+def _whisper(path: str, language: str | None, task: str):
+    """Local Whisper (the library's own CPU loader). Returns (text, info). Loads on first use only."""
+    from mediamind.library.speech_backend import faster_model
+    model = faster_model(os.environ.get("VOICE_WHISPER_MODEL", "small"))   # small: fast on CPU, can translate
+    segments, info = model.transcribe(path, language=language, task=task, vad_filter=True,
+                                      condition_on_previous_text=False, temperature=0.0)
+    return " ".join(s.text.strip() for s in segments).strip(), info
+
+
+@app.post("/voice/transcribe")
+async def voice_transcribe(request: Request, audio: UploadFile = File(...)):
+    """Speak a question: transcribed on this server (no third party), translated to English when spoken in another
+    language (the agents expect English questions). The audio is not kept and the text is not logged; it only fills
+    the ask box, so the person still reviews it and the usual guardrails run when they ask."""
+    who(request, None)
+    if not (audio.content_type or "").startswith(("audio/", "video/webm")):
+        raise HTTPException(415, "send an audio recording")
+    data = await audio.read(VOICE_MAX_BYTES + 1)
+    if len(data) > VOICE_MAX_BYTES:
+        raise HTTPException(413, f"recording too long (max {VOICE_MAX_SECONDS} s)")
+    suffix = ".webm" if "webm" in (audio.content_type or "") else (".ogg" if "ogg" in (audio.content_type or "") else ".wav")
+    fd, path = tempfile.mkstemp(suffix=suffix)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        try:
+            text, info = await asyncio.to_thread(_whisper, path, None, "transcribe")
+        except ImportError as e:
+            raise HTTPException(503, "speech-to-text is not installed (faster-whisper)") from e
+        if getattr(info, "duration", 0) > VOICE_MAX_SECONDS + 1:
+            raise HTTPException(413, f"recording too long (max {VOICE_MAX_SECONDS} s)")
+        if not text:
+            raise HTTPException(422, "didn't catch that; try again a little closer to the mic")
+        lang = getattr(info, "language", "en") or "en"
+        english = text
+        if lang != "en":
+            english, _ = await asyncio.to_thread(_whisper, path, lang, "translate")
+        REQS.labels("voice", "ok").inc()
+        return {"text": text[:500], "language": lang, "language_name": LANG_NAMES.get(lang, lang),
+                "english": (english or text)[:500]}
+    finally:
+        try:
+            os.remove(path)                       # the recording is never kept
+        except OSError:
+            pass
 
 
 @app.get("/library/status")
