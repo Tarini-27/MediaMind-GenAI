@@ -40,10 +40,9 @@ import { CATEGORIES, Store } from '../core/store.service';
         } @else {
           <p class="answer" [class.blocked]="a.blocked">{{ a.answer }}</p>
         }
-        @if (a.unknowns?.length && a.claims?.length && !a.blocked) {   <!-- with no claims the answer already says it -->
-          <p class="why">Not found in your saves: {{ a.unknowns!.join('; ') }}</p>
-        }
-        @for (w of a.warnings ?? []; track $index) { <p class="why warn">⚠ {{ w }}</p> }
+        <!-- Only guardrail notices are shown here (e.g. saved text quarantined). The agents' "not found" notes and the
+             library's technical notes stay in the trace (View trace) instead of cluttering the answer. -->
+        @for (w of guardrailNotes(a); track $index) { <p class="why warn">⚠ {{ w }}</p> }
         @if (a.blocked) { <p class="why">Blocked by guardrail: {{ a.blocked }}</p> }
         @if (a.run_id) {
           <a class="trace" [href]="store.traceUrl(a.run_id, a.trace_id)" target="_blank" rel="noopener"
@@ -151,6 +150,9 @@ export class Results {
     return lib ? (lib['queued'] ?? 0) + (lib['processing'] ?? 0) : 0;
   }
   f = '';
+
+  /** Warnings worth showing a person: only what a guardrail did (quarantine, block). */
+  guardrailNotes(a: AskResult) { return (a.warnings ?? []).filter(w => /quarantin|guardrail/i.test(w)); }
 
   /** Citation number for an item: its position in the cited results below. */
   refNo(a: AskResult, id: string) { return a.records.findIndex(r => r.id === id) + 1 || '?'; }
