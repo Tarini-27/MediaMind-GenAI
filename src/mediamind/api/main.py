@@ -711,6 +711,11 @@ def edit(pid: str, body: DecisionIn, request: Request):
         changes["name"] = store.normalize_name(str(changes["name"]))
         if not changes["name"]:
             raise HTTPException(400, "collection name is empty")
+    # text a person types while editing a proposal gets the same injection scan as when it was first proposed
+    typed = " ".join(str(changes[k]) for k in ("name", "title") if k in changes and current.action != "library.update")
+    if typed and get_config().experiment.defences and (scan := detect_injection(typed)).flagged:
+        BLOCKS.labels("input_injection").inc()
+        raise HTTPException(400, f"text looks like an instruction: {scan.reason}")
     p = _guard(lambda: gate.edit(pid, uid, {**current.payload, **changes}))
     return {"status": p.status, "hash": p.payload_hash, "payload": p.payload}
 
