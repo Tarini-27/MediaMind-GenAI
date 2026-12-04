@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "refresh": "30s",
   "time": {
@@ -65,36 +65,9 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Each row is one run: **Name** says what it did (`run: search`, `run: save upload`, `run: edit item`, `run: delete item`, `run: save collection`); expand a row (\u25b8) to see the detail: the question asked or the item changed, its status, and what blocked it. **Click a Trace ID** to show its waterfall here, or paste a Trace ID or a MediaMind Run ID into the boxes at the top. Traces appear about 10-30 s after a run finishes."
+        "content": "Each row below is one run: **Name** says what it did (`run: search`, `run: edit item`...). **Click a Trace ID** in any table, or paste a Trace ID / MediaMind Run ID into the boxes at the top: its **waterfall** appears here, followed by its **request and response**, every **model call** (prompt and reply) and every **tool call** (arguments and result). Click a cell to read it in full. Traces appear about 10-30 s after a run finishes."
       },
       "id": 1
-    },
-    {
-      "type": "traces",
-      "title": "Trace waterfall: ${trace_id}",
-      "datasource": {
-        "type": "tempo",
-        "uid": "mediamind-tempo"
-      },
-      "gridPos": {
-        "h": 16,
-        "w": 24,
-        "x": 0,
-        "y": 3
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "tempo",
-            "uid": "mediamind-tempo"
-          },
-          "queryType": "traceql",
-          "query": "${trace_id}",
-          "limit": 20
-        }
-      ],
-      "id": 2
     },
     {
       "type": "table",
@@ -108,7 +81,7 @@
         "h": 4,
         "w": 24,
         "x": 0,
-        "y": 19
+        "y": 3
       },
       "targets": [
         {
@@ -141,7 +114,7 @@
                 "value": [
                   {
                     "title": "Show this trace above",
-                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${__url_time_range}"
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
                   }
                 ]
               }
@@ -149,7 +122,172 @@
           }
         ]
       },
+      "id": 2
+    },
+    {
+      "type": "traces",
+      "title": "Trace waterfall: ${trace_id}",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 16,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "${trace_id}",
+          "limit": 20
+        }
+      ],
       "id": 3
+    },
+    {
+      "type": "table",
+      "title": "Request and response: ${trace_id}",
+      "description": "What was asked and what came back (for approvals: exactly what was approved). PII and secrets are masked. Click a cell to see it in full.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{trace:id = \"${trace_id}\" && name =~ \"run.*\"} | select(span.mediamind.request, span.mediamind.response, span.mediamind.payload, span.mediamind.status)",
+          "limit": 1,
+          "spss": 100,
+          "tableType": "spans"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          }
+        },
+        "overrides": []
+      },
+      "id": 4
+    },
+    {
+      "type": "table",
+      "title": "Model calls: prompt and reply",
+      "description": "Each model call of this run: the agent, the instruction and input sent, the reply, tokens. Click a cell to see it in full.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{trace:id = \"${trace_id}\" && name =~ \"llm.*\"} | select(span.mediamind.agent, span.gen_ai.prompt, span.gen_ai.completion, span.gen_ai.usage.input_tokens, span.gen_ai.usage.output_tokens)",
+          "limit": 1,
+          "spss": 100,
+          "tableType": "spans"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          }
+        },
+        "overrides": []
+      },
+      "id": 5
+    },
+    {
+      "type": "table",
+      "title": "Tool calls: arguments and result",
+      "description": "Each tool call of this run through the permission hook: arguments, outcome (ok or blocked:...), and what it returned.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{trace:id = \"${trace_id}\" && name =~ \"tool.*\"} | select(span.mediamind.agent, span.mediamind.outcome, span.mediamind.tool.args, span.mediamind.tool.result)",
+          "limit": 1,
+          "spss": 100,
+          "tableType": "spans"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          }
+        },
+        "overrides": []
+      },
+      "id": 6
     },
     {
       "type": "table",
@@ -163,7 +301,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 23
+        "y": 45
       },
       "targets": [
         {
@@ -196,7 +334,7 @@
                 "value": [
                   {
                     "title": "Show this trace above",
-                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${__url_time_range}"
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
                   }
                 ]
               }
@@ -204,7 +342,7 @@
           }
         ]
       },
-      "id": 4
+      "id": 7
     },
     {
       "type": "table",
@@ -218,7 +356,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 23
+        "y": 45
       },
       "targets": [
         {
@@ -251,7 +389,7 @@
                 "value": [
                   {
                     "title": "Show this trace above",
-                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${__url_time_range}"
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
                   }
                 ]
               }
@@ -259,7 +397,7 @@
           }
         ]
       },
-      "id": 5
+      "id": 8
     },
     {
       "type": "table",
@@ -273,7 +411,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 32
+        "y": 54
       },
       "targets": [
         {
@@ -306,7 +444,7 @@
                 "value": [
                   {
                     "title": "Show this trace above",
-                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${__url_time_range}"
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
                   }
                 ]
               }
@@ -314,7 +452,7 @@
           }
         ]
       },
-      "id": 6
+      "id": 9
     },
     {
       "type": "table",
@@ -328,7 +466,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 32
+        "y": 54
       },
       "targets": [
         {
@@ -361,7 +499,7 @@
                 "value": [
                   {
                     "title": "Show this trace above",
-                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${__url_time_range}"
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
                   }
                 ]
               }
@@ -369,7 +507,7 @@
           }
         ]
       },
-      "id": 7
+      "id": 10
     },
     {
       "type": "table",
@@ -383,7 +521,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 41
+        "y": 63
       },
       "targets": [
         {
@@ -416,7 +554,7 @@
                 "value": [
                   {
                     "title": "Show this trace above",
-                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${__url_time_range}"
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
                   }
                 ]
               }
@@ -424,7 +562,7 @@
           }
         ]
       },
-      "id": 8
+      "id": 11
     }
   ]
 }

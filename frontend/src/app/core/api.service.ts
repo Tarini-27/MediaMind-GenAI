@@ -9,8 +9,9 @@ export class ApiService {
   // No user_id is sent: the server takes the user from the HttpOnly session cookie, which the browser adds itself.
 
   /** Grafana (docker compose --profile monitoring): the traces dashboard opened on one run. */
-  traceUrl(runId: string): string {
-    return `http://${location.hostname}:3000/d/mediamind-traces/mediamind-traces?var-run_id=${encodeURIComponent(runId)}`;
+  traceUrl(runId: string, traceId?: string | null): string {
+    const t = traceId ? `&var-trace_id=${encodeURIComponent(traceId)}` : '';   // opens the waterfall and its content directly
+    return `http://${location.hostname}:3000/d/mediamind-traces/mediamind-traces?var-run_id=${encodeURIComponent(runId)}${t}`;
   }
 
   mediaUrl(name: string): string {

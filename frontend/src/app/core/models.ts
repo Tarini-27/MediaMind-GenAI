@@ -22,6 +22,8 @@ export interface AskResult {
   blocked: string | null;
   /** The traced run behind this answer (Grafana: MediaMind traces dashboard, Run ID box). */
   run_id?: string;
+  /** Its OpenTelemetry trace in Tempo (null when tracing is off). */
+  trace_id?: string | null;
   /** The agents' library: how many saved files are queued, processing, ready or failed. */
   library?: Record<string, number>;
   /** The agents' answer, claim by claim: each cites our items and quotes the evidence it rests on. */

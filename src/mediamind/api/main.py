@@ -214,7 +214,8 @@ def open_chat(chat_id: int, request: Request, user_id: str | None = None):
     live = {r["id"] for r in records}
     claims = [{**cl, "citations": [i for i in cl.get("citations", []) if i in live]} for cl in out.get("claims", [])]
     return {**out, "records": records, "citations": [r["id"] for r in records], "claims": claims,
-            "run_id": c["run_id"], "query": c["query"], "asked_at": c["created_at"], "chat_id": c["id"]}
+            "run_id": c["run_id"], "trace_id": trace.get("otel_trace_id"), "query": c["query"],
+            "asked_at": c["created_at"], "chat_id": c["id"]}
 
 
 @app.delete("/chats/{chat_id}")
@@ -503,7 +504,7 @@ def ask(body: AskIn, request: Request):
                             {"message": "the run failed", "run_id": run.run_id, "status": run.status})
     if not run.output.get("blocked"):
         auth.record_search(uid, body.question, run.run_id)   # blocked questions (e.g. injections) are never kept
-    return {**run.output, "run_id": run.run_id}
+    return {**run.output, "run_id": run.run_id, "trace_id": run.otel_trace_id}   # trace_id: None when tracing is off
 
 
 @app.post("/uploads/propose")

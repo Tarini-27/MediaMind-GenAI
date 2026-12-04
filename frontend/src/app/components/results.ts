@@ -46,7 +46,7 @@ import { CATEGORIES, Store } from '../core/store.service';
         @for (w of a.warnings ?? []; track $index) { <p class="why warn">⚠ {{ w }}</p> }
         @if (a.blocked) { <p class="why">Blocked by guardrail: {{ a.blocked }}</p> }
         @if (a.run_id) {
-          <a class="trace" [href]="store.traceUrl(a.run_id)" target="_blank" rel="noopener"
+          <a class="trace" [href]="store.traceUrl(a.run_id, a.trace_id)" target="_blank" rel="noopener"
              title="Open this run's trace in Grafana (agents, model and tool calls, guardrail checks)">View trace ↗</a>
         }
         @if (pending(a.library); as n) {

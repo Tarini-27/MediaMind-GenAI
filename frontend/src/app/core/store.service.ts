@@ -68,7 +68,7 @@ export class Store {
   readonly visible = computed(() => (this.answer() ? this.answer()!.records : this.items()));
 
   mediaUrl = (name: string) => this.api.mediaUrl(name);
-  traceUrl = (runId: string) => this.api.traceUrl(runId);
+  traceUrl = (runId: string, traceId?: string | null) => this.api.traceUrl(runId, traceId);
   previewUrl = (proposalId: string) => this.api.previewUrl(proposalId);
   /** Card image: the thumbnail for videos, the file itself for images. */
   tileUrl = (it: Item) => this.api.mediaUrl(it.kind === 'video' && it.thumb ? it.thumb : it.media);
