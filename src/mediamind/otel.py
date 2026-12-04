@@ -70,6 +70,62 @@ def _content(value, limit: int) -> str | None:
     return text if len(text) <= 4 * limit else text[: 4 * limit] + "…"
 
 
+def _one_line(value, n: int) -> str | None:
+    """Short single-line text for dashboard tables (content already scrubbed by the caller)."""
+    if value is None or value == "" or value == []:
+        return None
+    import json
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str, separators=(", ", ": "))
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def _summary_reply(reply) -> str | None:
+    """A model reply at a glance: lists become counts, long text is cut."""
+    if isinstance(reply, dict):
+        return _one_line({k: (f"{len(v)} item(s)" if isinstance(v, list) else v) for k, v in reply.items()}, 160)
+    return _one_line(reply, 160)
+
+
+def _summary_tool(args, result) -> tuple[str | None, str | None]:
+    """Tool input as k=v (empty defaults dropped) and its output as a count where possible."""
+    a = None
+    if isinstance(args, dict):
+        a = ", ".join(f"{k}={v!r}" if isinstance(v, str) else f"{k}={_one_line(v, 40)}"
+                      for k, v in args.items() if v not in (None, "", 0, [], {}, "all", False))
+    out = None
+    if isinstance(result, dict):
+        if isinstance(result.get("error"), dict):
+            out = f"error {result['error'].get('code')}: {result['error'].get('message', '')}"
+        elif isinstance(result.get("passages"), list):
+            ps = result["passages"]
+            srcs = {p.get("source_id") for p in ps if isinstance(p, dict)}
+            out = f"{len(ps)} passage(s) from {len(srcs)} source(s)"
+        elif isinstance(result.get("claims"), list):
+            out = f"{len(result['claims'])} claim(s) checked"
+        elif isinstance(result.get("sources"), list):
+            out = f"{len(result['sources'])} source(s)"
+    return _one_line(a, 140), _one_line(out if out else result, 160)
+
+
+def _summary_change(action: str | None, payload) -> str | None:
+    """What an approved write did, in words."""
+    if not isinstance(payload, dict):
+        return None
+    if action == "library.update":
+        before = payload.get("before") or {}
+        diff = [f"{k}: {before.get(k)!s} → {payload.get(k)!s}" for k in ("title", "category", "tags", "text")
+                if k in payload and before.get(k) != payload.get(k)]
+        return _one_line("; ".join(diff) or "no change", 200)
+    if action == "library.save":
+        return _one_line(f"save '{payload.get('title')}' ({payload.get('category')}, {payload.get('kind', 'file')})", 200)
+    if action == "library.soft_delete":
+        return _one_line(f"delete {payload.get('item_id')}", 200)
+    if action == "library.collect":
+        return _one_line(f"collection '{payload.get('name')}' with {len(payload.get('item_ids', []))} item(s)", 200)
+    return _one_line(payload, 200)
+
+
 def export_run(run) -> str | None:
     """Send one finished run as a trace. Returns its trace id (hex), or None if tracing is off or failed."""
     tracer = _get_tracer()
@@ -128,7 +184,15 @@ def _export(tracer, run) -> str:
     if capture:                                   # what was asked and what came back (or what was approved)
         out = run.output if isinstance(run.output, dict) else {}
         approved = next((e for e in run.events if e["type"] == "approval" and e["name"] == "approved"), {})
+        from mediamind.runs import _clean
+        q = (run.input or {}).get("question") if isinstance(run.input, dict) else None
         root.set_attributes(_attrs({
+            # one-line summaries for the dashboard tables
+            "mediamind.question": _one_line(_clean(q, lim), 200) if q else None,
+            "mediamind.answer": _one_line(_clean(out.get("answer"), lim), 300),
+            "mediamind.cited": (", ".join(out.get("citations") or []) or "none") if "citations" in out else None,
+            "mediamind.change": _summary_change(approved.get("action"), _clean(approved.get("payload"), lim)),
+            # full content (JSON) for the waterfall's span details
             "mediamind.request": _content(run.input, lim),
             "mediamind.response": _content({k: out.get(k) for k in ("answer", "citations", "blocked", "unknowns", "warnings",
                                                                     "action", "id") if k in out} or None, lim),
@@ -166,6 +230,9 @@ def _export(tracer, run) -> str:
                 if capture:                       # the request sent to the model and its reply
                     a["gen_ai.prompt"] = _content(e.get("prompt"), lim)
                     a["gen_ai.completion"] = _content(e.get("response"), lim)
+                    instr = (e.get("prompt") or {}).get("instruction") if isinstance(e.get("prompt"), dict) else e.get("prompt")
+                    a["mediamind.step"] = _one_line(str(instr or "").split(". ")[0].split("\n")[0], 110)
+                    a["mediamind.reply"] = _summary_reply(_clean(e.get("response"), lim))
                 bad = bool(e.get("error"))
             else:
                 a = {"mediamind.tool": e["name"], "mediamind.agent": e.get("agent"),
@@ -173,6 +240,9 @@ def _export(tracer, run) -> str:
                 if capture:                       # the tool's arguments and what it returned
                     a["mediamind.tool.args"] = _content(e.get("args"), lim)
                     a["mediamind.tool.result"] = _content(e.get("result"), lim)
+                    from mediamind.runs import _clean
+                    a["mediamind.input"], a["mediamind.output"] = _summary_tool(_clean(e.get("args"), lim),
+                                                                                _clean(e.get("result"), lim))
                 bad = e.get("outcome") != "ok"
             s = tracer.start_span(f"{kind} {e['name']}", context=parent_for(start), start_time=ns(start),
                                   attributes=_attrs(a))

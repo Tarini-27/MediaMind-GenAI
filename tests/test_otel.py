@@ -131,6 +131,9 @@ def test_model_and_tool_calls_carry_request_and_reply(spans):
     assert '"instruction": "answer"' in llm["gen_ai.prompt"] and "[SECRET]" in llm["gen_ai.prompt"]
     assert "sk-or-v1-aaaa" not in llm["gen_ai.prompt"] and '"claims"' in llm["gen_ai.completion"]
     assert "[PHONE]" in tool["mediamind.tool.args"] and "200 g paneer" in tool["mediamind.tool.result"]
+    # one-line summaries for the dashboard tables
+    assert llm["mediamind.step"] == "answer" and llm["mediamind.reply"] == '{"claims": "0 item(s)"}'
+    assert tool["mediamind.input"] == "query='call [PHONE]'" and tool["mediamind.output"] == "1 passage(s) from 1 source(s)"
 
 
 def test_approved_payload_is_in_the_trace(spans):
@@ -140,6 +143,7 @@ def test_approved_payload_is_in_the_trace(spans):
     client.post(f"/approvals/{p['proposal_id']}/approve", json={"user_id": "demo"})
     root = by_name(spans)["run: edit item"].attributes
     assert '"title": "after"' in root["mediamind.payload"] and '"before"' in root["mediamind.payload"]
+    assert root["mediamind.change"] == "title: before → after"
 
 
 def test_capture_content_off_sends_numbers_only(spans, monkeypatch):
