@@ -256,21 +256,7 @@ cd frontend; npm install; npm start                                       # term
 Needs Python 3.12+, Node 22.22+ and ffmpeg (video). On Windows, Application Control can block LangGraph's compiled
 dependencies; Docker avoids that.
 
-## 12. Known limits
-
-- **Single-user app:** login is off; the server trusts the `user_id` it is sent. Role 2's library is shared by file,
-  not split per user.
-- **Text extracted from media is not PII-masked:** screenshots are read by an external model (Gemini Flash Lite), and
-  passages reach the agents' model unmasked; masking them would hide the answers.
-- Injection rules are English-only (Hindi/Marathi injections rely on the classifier). Spoken attacks are not yet an E2 path.
-- No kill switch beyond budgets and alerts; the signing key sits on the same server as the agents.
-- Questions are designed for English (media can be Hindi or Marathi); each question starts fresh (no follow-ups).
-- New media are searchable only once processed (`/library/status`), which needs the key and the local models.
-- Model-reported visual details and timestamps can be wrong; a valid citation does not prove a claim is entailed.
-- No streaming answers; alerts are shown in Prometheus/Grafana but not sent anywhere (no Alertmanager).
-- E2 numbers come from Role 1's attack set (pending); E4 configs are not read by the library.
-
-## 13. Conventions
+## 12. Conventions
 
 - Never commit `.env`, keys (`*.key`), databases or personal media; uploads in `data/media` are git-ignored.
 - Use synthetic or consented data only. The agent must not read held-out evaluation cases.
