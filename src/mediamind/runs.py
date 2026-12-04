@@ -115,6 +115,7 @@ class Run:
         self.event("llm", model, agent=agent, tokens_in=tokens_in, tokens_out=tokens_out,
                    cost_usd=cost_usd, latency_ms=latency_ms, error=error, **content)
         metrics.LLM_CALLS.labels(model, "error" if error else "ok").inc()
+        metrics.STEP_SECONDS.labels(agent or "unknown", "llm").observe((latency_ms or 0) / 1000)
         metrics.TOKENS.labels(model, "in").inc(tokens_in)
         metrics.TOKENS.labels(model, "out").inc(tokens_out)
         if cost_usd:
@@ -126,6 +127,7 @@ class Run:
             self.tool_calls += 1
         self.event("tool", tool, agent=agent, outcome=outcome, latency_ms=latency_ms, args=args, error=error)
         metrics.TOOL_CALLS.labels(tool, outcome).inc()
+        metrics.STEP_SECONDS.labels(agent or "unknown", "tool").observe((latency_ms or 0) / 1000)
 
     # ---------------------------------------------------------------- budget
     def over_budget(self) -> str | None:
@@ -155,6 +157,7 @@ class Run:
                        "experiment": c.experiment.model_dump(),
                        "models": c.models.model_dump()},
             "started_at": self.started_at, "latency_ms": self.elapsed_ms(),
+            "otel_trace_id": getattr(self, "otel_trace_id", None),   # open it in Grafana: Explore > Tempo
             "status": self.status, "error": _clean(self.error, limit),
             "totals": {"llm_calls": self.llm_calls, "tool_calls": self.tool_calls,
                        "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
@@ -174,6 +177,8 @@ class Run:
             self.status = status
         if error:
             self.error = error
+        from mediamind import otel                 # the same run as an OpenTelemetry trace (Grafana Tempo), if on
+        self.otel_trace_id = otel.export_run(self)
         path = trace_dir(self.cfg) / f"{self.run_id}.json"
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.to_trace(), indent=2, ensure_ascii=False, default=str))

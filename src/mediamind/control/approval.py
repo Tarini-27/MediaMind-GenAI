@@ -46,6 +46,9 @@ class Proposal:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     status: Status = Status.PENDING
     approved_hash: str | None = None  # hash the human actually approved
+    created_at: str | None = None     # ISO time the proposal was made (for approval-timing metrics)
+    approved_at: str | None = None    # when the human approved (part of the signed message)
+    approval_sig: str | None = None   # "<key id>:<HMAC-SHA256>" over the approval (control/signing.py)
 
     @property
     def payload_hash(self) -> str:
@@ -83,14 +86,33 @@ class MemoryProposalRepo:
             return True
 
 
+def _decided(p: "Proposal", decision: str) -> None:
+    """Record a human decision and how long it took. Monitoring only: never affects the decision."""
+    from datetime import datetime, timezone
+
+    from mediamind import metrics
+    metrics.DECISIONS.labels(p.action, decision).inc()
+    try:
+        made = datetime.fromisoformat(p.created_at) if p.created_at else None
+    except ValueError:
+        made = None
+    if made:
+        metrics.DECISION_SECONDS.labels(decision).observe(max(0.0, (datetime.now(timezone.utc) - made).total_seconds()))
+
+
 class ApprovalGate:
     def __init__(self, repo: ProposalRepo | None = None) -> None:
         self._repo: ProposalRepo = repo or MemoryProposalRepo()
 
     # -- create / read -------------------------------------------------
     def propose(self, user_id: str, action: str, payload: dict[str, Any]) -> Proposal:
-        p = Proposal(user_id=user_id, action=action, payload=dict(payload))
+        from datetime import datetime, timezone
+
+        from mediamind import metrics
+        p = Proposal(user_id=user_id, action=action, payload=dict(payload),
+                     created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         self._repo.save(p)
+        metrics.PROPOSALS.labels(action).inc()
         return p
 
     def get(self, proposal_id: str, user_id: str) -> Proposal:
@@ -107,9 +129,15 @@ class ApprovalGate:
         p = self.get(proposal_id, user_id)
         if p.status != Status.PENDING:
             raise ApprovalError(f"cannot approve a {p.status.value} proposal")
+        from datetime import datetime, timezone
+
+        from mediamind.control import signing
         p.status = Status.APPROVED
         p.approved_hash = p.payload_hash            # bind approval to what the human saw
+        p.approved_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        p.approval_sig = signing.sign(p.id, p.user_id, p.action, p.approved_hash, p.approved_at)   # ... and sign it
         self._repo.save(p)
+        _decided(p, "approved")
         return p
 
     def edit(self, proposal_id: str, user_id: str, new_payload: dict[str, Any]) -> Proposal:
@@ -119,8 +147,9 @@ class ApprovalGate:
             raise ApprovalError(f"cannot edit a {p.status.value} proposal")
         p.payload = dict(new_payload)
         p.status = Status.PENDING
-        p.approved_hash = None
+        p.approved_hash = p.approved_at = p.approval_sig = None
         self._repo.save(p)
+        _decided(p, "edited")
         return p
 
     def reject(self, proposal_id: str, user_id: str) -> Proposal:
@@ -128,16 +157,19 @@ class ApprovalGate:
         if p.status == Status.EXECUTED:
             raise ApprovalError("already executed")
         p.status = Status.REJECTED
-        p.approved_hash = None
+        p.approved_hash = p.approved_at = p.approval_sig = None
         self._repo.save(p)
+        _decided(p, "rejected")
         return p
 
     # -- the only path to a write --------------------------------------
     def execute(self, proposal_id: str, user_id: str, writer: Callable[[dict[str, Any]], Any]) -> Any:
-        """Run `writer(payload)` only if approved AND the payload still matches what was approved.
+        """Run `writer(payload)` only if approved, the payload still matches what was approved, AND the approval
+        carries a valid signature made by the Approve endpoint.
 
         The hash is recomputed here from the stored payload, so tampering after approval (including
-        direct edits to the database row) is caught. The claim is atomic, so a double click or a
+        direct edits to the database row) is caught. The signature proves a person approved it through the
+        API: a row set to approved by anything else has none. The claim is atomic, so a double click or a
         retry cannot write twice.
         """
         p = self.get(proposal_id, user_id)
@@ -145,9 +177,19 @@ class ApprovalGate:
             raise ApprovalError("not approved")
         if p.payload_hash != p.approved_hash:
             p.status = Status.PENDING
-            p.approved_hash = None
+            p.approved_hash = p.approved_at = p.approval_sig = None
             self._repo.save(p)
             raise ApprovalError("payload changed after approval; approval voided")
+        from mediamind.control import signing
+        if not signing.verify(p.approval_sig, p.id, p.user_id, p.action, p.approved_hash, p.approved_at):
+            # approved without a valid signature: not made by the Approve endpoint (e.g. a database edit),
+            # or signed with another key. Nothing is written; a person has to approve it again.
+            from mediamind import metrics
+            metrics.BLOCKS.labels("approval_signature").inc()
+            p.status = Status.PENDING
+            p.approved_hash = p.approved_at = p.approval_sig = None
+            self._repo.save(p)
+            raise ApprovalError("approval signature invalid; approval voided, approve it again")
         if not self._repo.claim(p):                   # someone else executed or changed it first
             raise ApprovalError("already executed or changed")
         p.status = Status.EXECUTED

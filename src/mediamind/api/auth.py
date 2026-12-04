@@ -140,14 +140,16 @@ def who(request: Request, claimed: str | None = None) -> str:
 
 
 # -------------------------------------------------------------- search history
-def record_search(user_id: str, query: str) -> None:
+def record_search(user_id: str, query: str, run_id: str | None = None) -> None:
+    """Remember a search (PII masked) and the run that answered it, so the chat can be reopened from its trace."""
     q = " ".join(mask_pii(query).split())[:200]
     if not q:
         return
     keep = get_config().auth.history_size
     with connect() as c:
         c.execute("DELETE FROM searches WHERE user_id = ? AND lower(query) = lower(?)", (user_id, q))   # move to top
-        c.execute("INSERT INTO searches (user_id, query, created_at) VALUES (?, ?, ?)", (user_id, q, now()))
+        c.execute("INSERT INTO searches (user_id, query, created_at, run_id) VALUES (?, ?, ?, ?)",
+                  (user_id, q, now(), run_id))
         c.execute("DELETE FROM searches WHERE user_id = ? AND id NOT IN "
                   "(SELECT id FROM searches WHERE user_id = ? ORDER BY id DESC LIMIT ?)", (user_id, user_id, keep))
 
@@ -158,6 +160,26 @@ def history(user_id: str, prefix: str = "", limit: int = 8) -> list[str]:
                          "ORDER BY id DESC LIMIT ?",
                          (user_id, "%" + re.sub(r"([%_\\])", r"\\\1", prefix.lower().strip()) + "%", limit)).fetchall()
     return [r["query"] for r in rows]
+
+
+def chats(user_id: str, limit: int = 30) -> list[dict]:
+    """Past chats for the side menu, newest first."""
+    with connect() as c:
+        rows = c.execute("SELECT id, query, run_id, created_at FROM searches WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+                         (user_id, limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def chat(user_id: str, chat_id: int) -> dict | None:
+    with connect() as c:
+        r = c.execute("SELECT id, query, run_id, created_at FROM searches WHERE id = ? AND user_id = ?",
+                      (chat_id, user_id)).fetchone()
+    return dict(r) if r else None
+
+
+def delete_chat(user_id: str, chat_id: int) -> bool:
+    with connect() as c:
+        return c.execute("DELETE FROM searches WHERE id = ? AND user_id = ?", (chat_id, user_id)).rowcount == 1
 
 
 def clear_history(user_id: str) -> int:

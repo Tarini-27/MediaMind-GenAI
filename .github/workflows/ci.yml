@@ -16,11 +16,16 @@ jobs:
           cache: pip
       - name: ffmpeg (video tests)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: pip install -r requirements.txt
-      - name: tests
-        run: pytest -q
-        env:
-          PYTHONPATH: src
+      - name: install (CPU-only torch keeps this a few hundred MB)
+        run: pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+      - name: tests (app, controls, agents inside the app)
+        run: pytest -q tests
+      - name: team tests (Role 2 library, Role 3 agents)
+        run: pytest -q -p no:randomly tests_team
+      - name: E2 mechanics (no model; every config and attack path runs without errors)
+        # the attack set comes from Role 1; until it is committed this step is skipped
+        if: hashFiles('evaluation/attacks.jsonl') != ''
+        run: python scripts/e2_redteam.py --limit 10
 
   frontend:
     runs-on: ubuntu-latest
@@ -36,3 +41,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npx ng build
+
+  alerts:                        # the Prometheus alert rules must load and pass their unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: promtool check and test
+        run: docker run --rm -v "$PWD/config/prometheus:/rules" -w /rules --entrypoint promtool prom/prometheus:v3.5.0 test rules alerts_test.yml

@@ -238,3 +238,18 @@ data/traces/
 # Playwright / test output
 test-results/
 playwright-report/
+
+# Agent engine runtime data (one database per user) and E2 trace folders
+data/engine/
+data/citation-index/
+data/agents.sqlite3*
+data/memory.sqlite3*
+evaluation/results/*/traces/
+
+# Local models for media processing (scripts/download_models.py, ~1 GB) and local evaluation datasets
+data/models/
+data/eval-dataset/
+
+# Approval signing key (control/signing.py): secret, never committed
+data/approval.key
+*.key

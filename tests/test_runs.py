@@ -58,6 +58,7 @@ def test_run_trace_is_owner_only():
 
 
 def test_timeout_is_recorded(monkeypatch):
+    monkeypatch.delenv("MEDIAMIND_RUNNER", raising=False)       # use the registry, not the test-wide stub pin
     monkeypatch.setattr(get_config().budgets, "max_seconds_per_run", 0.2)
     monkeypatch.setitem(runners.RUNNERS, "team", lambda run, req: time.sleep(1) or {"answer": "late"})
     r = client.post("/runs", json={**U, "question": "slow"}).json()
@@ -67,6 +68,7 @@ def test_timeout_is_recorded(monkeypatch):
 
 
 def test_registered_runner_replaces_stub(monkeypatch):
+    monkeypatch.delenv("MEDIAMIND_RUNNER", raising=False)
     monkeypatch.setitem(runners.RUNNERS, "team",
                         lambda run, req: {"answer": "from graph", "citations": [], "records": [], "blocked": None})
     r = client.post("/runs", json={**U, "question": "x"}).json()

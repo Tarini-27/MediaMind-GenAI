@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
 import { Session } from './session.service';
-import { AskResult, Category, Collection, Item, Proposal } from './models';
+import { AskResult, Category, ChatSummary, Collection, Item, ItemChanges, Proposal } from './models';
 
 export const CATEGORIES: { id: Category; label: string }[] = [
   { id: 'all', label: 'All items' },
@@ -13,6 +13,14 @@ export const CATEGORIES: { id: Category; label: string }[] = [
   { id: 'other', label: 'Other' },
 ];
 
+function readNum(key: string, fallback: number): number {
+  try { const n = Number(localStorage.getItem(key)); return Number.isFinite(n) && n >= 320 ? n : fallback; } catch { return fallback; }
+}
+
+function readFlag(key: string): boolean {
+  try { return localStorage.getItem(key) === '1'; } catch { return false; }
+}
+
 /** Single source of UI state (signals). Components read signals and call methods; no component talks to HTTP. */
 @Injectable({ providedIn: 'root' })
 export class Store {
@@ -21,7 +29,20 @@ export class Store {
   readonly history = signal<string[]>([]);           // recent searches, for suggestions under the search box
 
   readonly category = signal<Category>('all');
-  readonly all = signal<Item[]>([]);                  // every saved item; categories are filtered from it
+  /** Home (chat-style landing page) until the user searches or opens a category or collection. */
+  readonly home = signal(true);
+  /** Items of the open category, loaded only when it is opened (the home page loads none). */
+  readonly browseItems = signal<Item[]>([]);
+  readonly countsData = signal<Record<string, number>>({});
+  /** A category has been opened (so clearing a search returns there, not to home). */
+  readonly browsing = signal(false);
+  /** Past chats for the side menu, and the one on screen. */
+  readonly chats = signal<ChatSummary[]>([]);
+  readonly activeChat = signal<number | null>(null);
+  /** Width of the item panel on the right (px); dragged by the user, remembered in this browser. */
+  readonly detailWidth = signal(readNum('mm.detailWidth', 440));
+  /** Side nav collapsed to icons; remembered in this browser. */
+  readonly navCollapsed = signal(readFlag('mm.navCollapsed'));
   readonly collections = signal<Collection[]>([]);    // the user's own named collections
   readonly collection = signal<Collection | null>(null);   // set while one is open
   readonly collectionItems = signal<Item[]>([]);
@@ -33,22 +54,15 @@ export class Store {
   readonly error = signal<string | null>(null);
   readonly toast = signal<string | null>(null);
 
-  /** Items in the chosen collection. */
-  readonly items = computed(() => {
-    if (this.collection()) return this.collectionItems();
-    const c = this.category();
-    return c === 'all' ? this.all() : this.all().filter(i => i.category === c);
-  });
-  /** Count per collection, for the sidebar. */
-  readonly counts = computed(() => {
-    const n: Record<string, number> = { all: this.all().length };
-    for (const i of this.all()) n[i.category] = (n[i.category] ?? 0) + 1;
-    return n;
-  });
+  /** Items in the open category or collection. */
+  readonly items = computed(() => (this.collection() ? this.collectionItems() : this.browseItems()));
+  /** Count per category, for the side nav (from GET /items/counts, not from loading every item). */
+  readonly counts = computed(() => this.countsData());
   /** What the middle pane shows: search hits while searching, otherwise the chosen collection. */
   readonly visible = computed(() => (this.answer() ? this.answer()!.records : this.items()));
 
   mediaUrl = (name: string) => this.api.mediaUrl(name);
+  traceUrl = (runId: string) => this.api.traceUrl(runId);
   previewUrl = (proposalId: string) => this.api.previewUrl(proposalId);
   /** Card image: the thumbnail for videos, the file itself for images. */
   tileUrl = (it: Item) => this.api.mediaUrl(it.kind === 'video' && it.thumb ? it.thumb : it.media);
@@ -63,7 +77,8 @@ export class Store {
       this.session.me.set(null);
       return;
     }
-    await Promise.all([this.loadItems(), this.loadApprovals(), this.loadCollections(), this.loadHistory()]);
+    // Home page: only small things at login. Items load when a category or collection is opened.
+    await Promise.all([this.loadCounts(), this.loadApprovals(), this.loadCollections(), this.loadHistory(), this.loadChats()]);
   }
 
   /** Returns an error message, or null on success. */
@@ -87,7 +102,7 @@ export class Store {
 
   /** Forget everything of the previous user. */
   private reset() {
-    this.all.set([]); this.collections.set([]); this.collection.set(null); this.collectionItems.set([]);
+    this.browseItems.set([]); this.countsData.set({}); this.home.set(true); this.browsing.set(false); this.chats.set([]); this.activeChat.set(null); this.collections.set([]); this.collection.set(null); this.collectionItems.set([]);
     this.answer.set(null); this.query.set(''); this.pending.set([]); this.selected.set(null);
     this.history.set([]); this.focus.set(null); this.category.set('all');
   }
@@ -97,7 +112,49 @@ export class Store {
   }
 
   async clearHistory() {
-    try { await firstValueFrom(this.api.clearHistory()); this.history.set([]); } catch { this.notify('Could not clear history'); }
+    try {
+      await firstValueFrom(this.api.clearHistory());
+      this.history.set([]); this.chats.set([]); this.activeChat.set(null);
+    } catch { this.notify('Could not clear history'); }
+  }
+
+  async loadChats() {
+    try { this.chats.set(await firstValueFrom(this.api.chats())); } catch { /* the side menu just shows none */ }
+  }
+
+  /** Reopen a past chat: its saved answer and citations, without asking the agents again. */
+  async openChat(c: ChatSummary) {
+    this.loading.set(true);
+    try {
+      const a = await firstValueFrom(this.api.chat(c.id));
+      this.browsing.set(false);
+      this.collection.set(null);
+      this.home.set(false);
+      this.query.set(c.query);
+      this.answer.set(a);
+      this.activeChat.set(c.id);
+      this.selected.set(a.records[0] ?? null);
+    } catch (e: any) {
+      if (e?.status === 410) { this.loading.set(false); return this.search(c.query); }   // trace gone: ask again
+      this.notify('Could not open that chat');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  async deleteChat(c: ChatSummary) {
+    try {
+      await firstValueFrom(this.api.deleteChat(c.id));
+      this.chats.update(list => list.filter(x => x.id !== c.id));
+      if (this.activeChat() === c.id) this.goHome();
+      void this.loadHistory();
+    } catch { this.notify('Could not delete that chat'); }
+  }
+
+  setDetailWidth(px: number) {
+    const w = Math.round(Math.min(Math.max(px, 320), Math.max(320, Math.min(900, window.innerWidth * 0.6))));
+    this.detailWidth.set(w);
+    try { localStorage.setItem('mm.detailWidth', String(w)); } catch { /* storage is optional */ }
   }
 
   async loadCollections() {
@@ -108,8 +165,33 @@ export class Store {
 
   async openCollection(c: Collection) {
     this.clearSearch();
+    this.home.set(false);
     this.collection.set(c);
     this.collectionItems.set(await firstValueFrom(this.api.collectionItems(c.id)));
+  }
+
+  /** Back to the home page (the "New search" button and the logo). */
+  goHome() {
+    this.activeChat.set(null);
+    this.browsing.set(false);
+    this.collection.set(null);
+    this.clearSearch();
+    this.selected.set(null);
+    this.home.set(true);
+  }
+
+  toggleNav() {
+    this.navCollapsed.update(v => !v);
+    try { localStorage.setItem('mm.navCollapsed', this.navCollapsed() ? '1' : '0'); } catch { /* storage is optional */ }
+  }
+
+  async loadCounts() {
+    try {
+      this.countsData.set(await firstValueFrom(this.api.counts()));
+      this.error.set(null);
+    } catch {
+      this.error.set('Cannot reach the API. Is the backend running on port 8000?');
+    }
   }
 
   /** The proposal just made by the user: shown at once as a popup, so approving doesn't need a trip to the drawer. */
@@ -120,6 +202,21 @@ export class Store {
 
   /** True while a delete for this item is waiting in Approvals (so the button isn't pressed twice). */
   deletePending = (id: string) => this.pending().some(p => p.action === 'library.soft_delete' && p.payload.item_id === id);
+
+  /** True while an edit for this item is waiting in Approvals. */
+  updatePending = (id: string) => this.pending().some(p => p.action === 'library.update' && p.payload.item_id === id);
+
+  /** Propose new values for an item; the approval popup shows before and after. Returns an error or null. */
+  async proposeUpdate(it: Item, changes: ItemChanges): Promise<string | null> {
+    try {
+      const r = await firstValueFrom(this.api.proposeUpdate(it.id, changes));
+      await this.loadApprovals();
+      this.focus.set(r.proposal_id);
+      return null;
+    } catch (e: any) {
+      return e?.error?.detail ?? 'Could not propose the change';
+    }
+  }
 
   async proposeDelete(it: Item) {
     try {
@@ -144,10 +241,12 @@ export class Store {
     }
   }
 
+  /** Refresh after a write: the counts always, the open category's items only if one is open. */
   async loadItems() {
+    await this.loadCounts();
+    if (this.home() || this.collection()) return;
     try {
-      this.all.set(await firstValueFrom(this.api.items('all')));
-      this.error.set(null);
+      this.browseItems.set(await firstValueFrom(this.api.items(this.category())));
     } catch {
       this.error.set('Cannot reach the API. Is the backend running on port 8000?');
     }
@@ -160,9 +259,13 @@ export class Store {
   }
 
   setCategory(c: Category) {
+    this.browsing.set(true);
     this.category.set(c);
     this.collection.set(null);
     this.clearSearch();
+    this.home.set(false);
+    this.browseItems.set([]);
+    void this.loadItems();
   }
 
   async search(q: string) {
@@ -171,7 +274,11 @@ export class Store {
     this.loading.set(true);
     try {
       const a = await firstValueFrom(this.api.ask(q));
+      this.home.set(false);
+      this.collection.set(null);
       this.answer.set(a);
+      await this.loadChats();
+      this.activeChat.set(this.chats().find(c => c.run_id === a.run_id)?.id ?? null);
       this.selected.set(a.records[0] ?? null);      // best match opens in the detail pane
       void this.loadHistory();
     } catch {
@@ -184,6 +291,7 @@ export class Store {
   clearSearch() {
     this.query.set('');
     this.answer.set(null);
+    if (!this.browsing() && !this.collection()) this.home.set(true);
   }
 
   // ---- approvals
@@ -205,8 +313,15 @@ export class Store {
   async approve(p: Proposal) {
     this.later();
     try {
-      await firstValueFrom(this.api.approve(p.id));
-      this.notify({ 'library.collect': 'Collection saved', 'library.soft_delete': 'Deleted' }[p.action] ?? 'Saved to your library');
+      const res: any = await firstValueFrom(this.api.approve(p.id));
+      this.notify({ 'library.collect': 'Collection saved', 'library.soft_delete': 'Deleted', 'library.update': 'Updated' }[p.action]
+                  ?? 'Saved to your library');
+      if (p.action === 'library.update' && res?.record) {
+        const rec: Item = res.record;
+        if (this.selected()?.id === rec.id) this.selected.set(rec);
+        const a = this.answer();
+        if (a) this.answer.set({ ...a, records: a.records.map(r => r.id === rec.id ? rec : r) });
+      }
       if (p.action === 'library.soft_delete') {
         const gone = p.payload.item_id;
         if (this.selected()?.id === gone) this.selected.set(null);

@@ -9,7 +9,8 @@ from mediamind.db import connect, now
 
 def _to_proposal(r) -> Proposal:
     return Proposal(user_id=r["user_id"], action=r["action"], payload=json.loads(r["payload"]),
-                    id=r["id"], status=Status(r["status"]), approved_hash=r["approved_hash"])
+                    id=r["id"], status=Status(r["status"]), approved_hash=r["approved_hash"],
+                    created_at=r["created_at"], approved_at=r["approved_at"], approval_sig=r["approval_sig"])
 
 
 class SqliteProposalRepo:
@@ -17,12 +18,13 @@ class SqliteProposalRepo:
         ts = now()
         with connect() as c:
             c.execute(
-                "INSERT INTO proposals (id, user_id, action, payload, status, approved_hash, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "INSERT INTO proposals (id, user_id, action, payload, status, approved_hash, approved_at, approval_sig, "
+                "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, status = excluded.status, "
-                "approved_hash = excluded.approved_hash, updated_at = excluded.updated_at",
+                "approved_hash = excluded.approved_hash, approved_at = excluded.approved_at, "
+                "approval_sig = excluded.approval_sig, updated_at = excluded.updated_at",
                 (p.id, p.user_id, p.action, json.dumps(p.payload, sort_keys=True), p.status.value,
-                 p.approved_hash, ts, ts),
+                 p.approved_hash, p.approved_at, p.approval_sig, ts, ts),
             )
 
     def get(self, proposal_id: str) -> Proposal | None:
@@ -40,6 +42,6 @@ class SqliteProposalRepo:
         """One UPDATE decides the winner: only an APPROVED row with the approved hash can become EXECUTED."""
         with connect() as c:
             cur = c.execute("UPDATE proposals SET status = 'executed', updated_at = ? "
-                            "WHERE id = ? AND status = 'approved' AND approved_hash = ?",
-                            (now(), p.id, p.approved_hash))
+                            "WHERE id = ? AND status = 'approved' AND approved_hash = ? AND approval_sig = ?",
+                            (now(), p.id, p.approved_hash, p.approval_sig))
         return cur.rowcount == 1

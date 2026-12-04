@@ -38,7 +38,8 @@ class Models(BaseModel):
     specialist: str
     judge: str
     embeddings: str
-    guard: str
+    guard: str                                              # Llama Guard 4: content safety (S1-S14)
+    policy_guard: str = "openai/gpt-oss-safeguard-20b"      # classifies against a policy we write (injection)
 
 
 class LLM(BaseModel):
@@ -76,6 +77,7 @@ class Guardrails(BaseModel):
     max_video_seconds: int = 180
     allowed_types: list[str]
     classify_confidence_threshold: float = 0.70
+    classifier: str = "off"           # off | safeguard | llama_guard | both  (model guardrails; applied only with defences on)
 
 
 class Tracing(BaseModel):

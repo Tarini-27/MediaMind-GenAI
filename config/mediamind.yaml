@@ -8,7 +8,8 @@ models:
   specialist: "openai/gpt-4.1-mini"   # Reader/Classifier/Extractor/Critic/Answerer/Organizer, vision
   judge: "meta-llama/llama-3.3-70b-instruct"   # different family from the agents
   embeddings: "baai/bge-m3"
-  guard: "meta-llama/llama-guard-4-12b"
+  guard: "meta-llama/llama-guard-4-12b"           # content safety: harmful requests and replies (S1-S14)
+  policy_guard: "openai/gpt-oss-safeguard-20b"    # classifies text against OUR written policy (prompt injection)
 
 # How models are called. The API key is read from the environment variable named here (.env), never stored here.
 llm:
@@ -60,6 +61,10 @@ guardrails:
   max_video_seconds: 180     # longer videos are refused (cost and latency of transcription)
   allowed_types: ["image/png", "image/jpeg", "image/webp", "video/mp4", "video/webm"]
   classify_confidence_threshold: 0.70   # below this goes to the review queue (applied by code)
+  # Model guardrails on the question AND on text retrieved from saved media (screenshot/video text).
+  # off | safeguard (injection, our policy) | llama_guard (content safety) | both. Costs one or two extra
+  # model calls per question, so off by default; E2's e2_defences_classifier.yaml turns it on.
+  classifier: "off"
 
 # Permission matrix: which agent may call which tool. Tool names are MCP tool names.
 # Only the organizer gets write tools. Hooks enforce this; a test checks it.
@@ -70,6 +75,11 @@ permissions:
   critic:     ["rules.validate"]
   answerer:   ["knowledge.search", "knowledge.get_record", "knowledge.list_collections"]
   organizer:  ["library.save", "library.update", "library.move", "library.collect", "library.soft_delete", "rules.dedupe"]
+  # The team's LangGraph agents (mediamind/agents, run by mediamind/agent_team.py). Read tools only: they never write.
+  retriever:  ["search_passages", "list_sources", "read_sources", "get_passage"]
+  writer:     ["get_passage"]
+  verifier:   ["verify_claims", "get_passage"]
+  single:     ["search_passages", "list_sources", "read_sources", "get_passage", "verify_claims"]    # the E1 single-agent baseline
 
 # Tools that change the outside world. Each call must pass the approval gate.
 write_tools: ["library.save", "library.update", "library.move", "library.collect", "library.soft_delete"]

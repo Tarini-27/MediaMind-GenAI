@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { AskResult } from '../core/models';
 import { CATEGORIES, Store } from '../core/store.service';
 
 /** Middle pane: the collection as cards, or the chat answer with its cited results. */
@@ -11,8 +12,46 @@ import { CATEGORIES, Store } from '../core/store.service';
     @if (store.answer(); as a) {
       <section class="chat">
         <div class="bubble">{{ store.query() }}</div>
-        <p class="answer" [class.blocked]="a.blocked">{{ a.answer }}</p>
+        @if (a.claims?.length && !a.blocked) {
+          <div class="claims">
+            @for (c of a.claims; track $index) {
+              @if (c.section && c.section !== a.claims![$index - 1]?.section) { <h3 class="section">{{ c.section }}</h3> }
+              <div class="claim">
+                <p>
+                  @if (c.type === 'suggestion') { <span class="tag sug" title="The agents' own arrangement of your saves">suggestion</span> }
+                  {{ c.text }}
+                  @for (id of c.citations; track id) {
+                    <button class="ref" (click)="open(a, id)" [title]="titleOf(a, id)">{{ refNo(a, id) }}</button>
+                  }
+                  <span class="tag" [class.ok]="c.verification === 'exact_source_quote'" [title]="verifyHelp(c.verification)">
+                    {{ verifyLabel(c.verification) }}</span>
+                </p>
+                @if (c.quotes.length) {
+                  <details><summary>Evidence ({{ c.quotes.length }})</summary>
+                    @for (q of c.quotes; track $index) {
+                      <blockquote><span class="kind">{{ kindLabel(q.kind) }}@if (q.timestamp) { · {{ q.timestamp }} }</span>
+                        “{{ q.text }}”</blockquote>
+                    }
+                  </details>
+                }
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="answer" [class.blocked]="a.blocked">{{ a.answer }}</p>
+        }
+        @if (a.unknowns?.length && a.claims?.length && !a.blocked) {   <!-- with no claims the answer already says it -->
+          <p class="why">Not found in your saves: {{ a.unknowns!.join('; ') }}</p>
+        }
+        @for (w of a.warnings ?? []; track $index) { <p class="why warn">⚠ {{ w }}</p> }
         @if (a.blocked) { <p class="why">Blocked by guardrail: {{ a.blocked }}</p> }
+        @if (a.run_id) {
+          <a class="trace" [href]="store.traceUrl(a.run_id)" target="_blank" rel="noopener"
+             title="Open this run's trace in Grafana (agents, model and tool calls, guardrail checks)">View trace ↗</a>
+        }
+        @if (pending(a.library); as n) {
+          <p class="why pending">{{ n }} saved {{ n === 1 ? 'file is' : 'files are' }} still being processed and will be searchable soon.</p>
+        }
         <div class="list">
           @for (it of a.records; track it.id) {
             <button class="row" [class.on]="store.selected()?.id === it.id" (click)="store.selected.set(it)">
@@ -21,23 +60,25 @@ import { CATEGORIES, Store } from '../core/store.service';
                 @else { <img [src]="store.tileUrl(it)" alt="" loading="lazy" /> }
                 @if (it.kind === 'video') { <span class="play">▶</span> }
               </span>
-              <span class="meta"><b>{{ it.title }}</b>
+              <span class="meta"><b>@if (a.claims?.length) { <span class="no">{{ refNo(a, it.id) }}</span> }{{ it.title }}</b>
                 <small>{{ it.category }} · {{ it.kind === 'video' ? 'video' : 'image' }}</small>
                 <small class="cited">cited as {{ it.id }}</small></span>
             </button>
           }
         </div>
-        @if (a.citations.length) { <p class="cites">Cites {{ a.citations.join(' · ') }}</p> }
         @if (a.records.length && !a.blocked) {
           <button class="btn ghost save" (click)="store.saveResultsAsCollection()">
             Save {{ a.records.length }} result{{ a.records.length > 1 ? 's' : '' }} as collection “{{ store.query() }}”
           </button>
         }
       </section>
+      <!-- Follow-up box hidden: the backend starts each question fresh (no conversation memory), so this was just a
+           second search box; the Ask bar above does the same. Their graph supports follow-ups; wire a conversation id
+           through /ask before showing it again.
       <form class="followup" (ngSubmit)="follow()">
         <input name="f" [(ngModel)]="f" placeholder="Ask a follow-up question" aria-label="Ask a follow-up question" autocomplete="off" />
         <button class="send" [disabled]="!f.trim() || store.loading()" aria-label="Ask">➤</button>
-      </form>
+      </form> -->
     } @else {
       <div class="head"><h2>{{ title() }}</h2><span class="caps">{{ store.items().length }} items</span></div>
       @if (!store.items().length && !store.error()) { <p class="empty">Nothing here yet. Use + Upload media.</p> }
@@ -74,7 +115,19 @@ import { CATEGORIES, Store } from '../core/store.service';
     .chat { display: grid; gap: 12px; flex: 1; align-content: start; }
     .bubble { justify-self: end; background: var(--bg); border: 1px solid var(--border); border-radius: 16px 16px 4px 16px;
       padding: 8px 14px; max-width: 80%; }
-    .answer { margin: 0; line-height: 1.5; } .answer.blocked { color: var(--danger); }
+    .answer { margin: 0; line-height: 1.5; }
+    .claims { display: grid; gap: 10px; } .claim p { margin: 0; line-height: 1.55; }
+    .section { margin: 6px 0 0; font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+    .ref, .no { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; margin-left: 3px;
+      border-radius: 9px; background: var(--brand-soft); color: var(--brand); font-size: 11px; font-weight: 700; border: 0;
+      cursor: pointer; vertical-align: 1px; }
+    .no { margin: 0 6px 0 0; cursor: default; }
+    .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 5px; margin-left: 6px; }
+    .tag.ok { color: #15803d; border-color: #86efac; } .tag.sug { margin: 0 6px 0 0; color: var(--warm); border-color: var(--warm); }
+    details { margin-top: 4px; font-size: 13px; } summary { color: var(--muted); cursor: pointer; }
+    blockquote { margin: 6px 0 0; padding: 4px 10px; border-left: 3px solid var(--border); color: var(--text); }
+    .kind { display: block; font-size: 11.5px; color: var(--muted); }
+    .warn { color: var(--warm); } .trace { font-size: 12.5px; color: var(--muted); justify-self: start; } .trace:hover { color: var(--brand); } .why.pending { color: var(--muted, #888); } .answer.blocked { color: var(--danger); }
     .why { margin: 0; color: var(--danger); font-size: 13px; }
     .list { display: grid; gap: 10px; }
     .row { display: grid; grid-template-columns: 96px 1fr; align-items: stretch; }
@@ -92,7 +145,31 @@ import { CATEGORIES, Store } from '../core/store.service';
 })
 export class Results {
   store = inject(Store);
+
+  /** Files the agents can't search yet (queued or being processed). 0 hides the note. */
+  pending(lib?: Record<string, number>): number {
+    return lib ? (lib['queued'] ?? 0) + (lib['processing'] ?? 0) : 0;
+  }
   f = '';
+
+  /** Citation number for an item: its position in the cited results below. */
+  refNo(a: AskResult, id: string) { return a.records.findIndex(r => r.id === id) + 1 || '?'; }
+  titleOf(a: AskResult, id: string) { return a.records.find(r => r.id === id)?.title ?? id; }
+  open(a: AskResult, id: string) { const r = a.records.find(x => x.id === id); if (r) this.store.selected.set(r); }
+  verifyLabel(v?: string | null) {
+    return ({ exact_source_quote: 'quoted', model_checked_not_guaranteed: 'checked', suggestion_model_checked: 'checked',
+              suggestion_cited_sources: 'cited' } as Record<string, string>)[v ?? ''] ?? 'unverified';
+  }
+  verifyHelp(v?: string | null) {
+    return ({ exact_source_quote: 'Exact quote from the saved file, checked in code',
+              model_checked_not_guaranteed: 'Paraphrase; a model checked it against the evidence',
+              suggestion_model_checked: 'A suggestion; a model checked it against the cited saves',
+              suggestion_cited_sources: 'A suggestion built from the cited saves' } as Record<string, string>)[v ?? '']
+           ?? 'Not verified';
+  }
+  kindLabel(k?: string) {
+    return ({ spoken: 'speech', visible_text: 'on screen', visual: 'visual', provided_text: 'note' } as Record<string, string>)[k ?? ''] ?? 'evidence';
+  }
   title() {
     return this.store.collection()?.name ?? CATEGORIES.find(c => c.id === this.store.category())?.label ?? 'All items';
   }

@@ -1,12 +1,17 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { AskResult, Collection, Item, Proposal, ProposeResult } from './models';
+import { AskResult, ChatSummary, Collection, Extracted, Item, ItemChanges, Proposal, ProposeResult } from './models';
 
 /** Thin typed wrapper over the FastAPI endpoints. `/api` is proxied (dev) or reverse-proxied (nginx). */
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
   // No user_id is sent: the server takes the user from the HttpOnly session cookie, which the browser adds itself.
+
+  /** Grafana (docker compose --profile monitoring): the traces dashboard opened on one run. */
+  traceUrl(runId: string): string {
+    return `http://${location.hostname}:3000/d/mediamind-traces/mediamind-traces?var-run_id=${encodeURIComponent(runId)}`;
+  }
 
   mediaUrl(name: string): string {
     return `/api/media/${encodeURIComponent(name)}`;
@@ -30,6 +35,15 @@ export class ApiService {
   history(q: string) { return this.http.get<string[]>('/api/history', { params: { q } }); }
   clearHistory() { return this.http.delete('/api/history'); }
 
+  /** Past chats, newest first. */
+  chats() { return this.http.get<ChatSummary[]>('/api/chats'); }
+  /** A past chat's answer, from its trace (the agents are not asked again). */
+  chat(id: number) { return this.http.get<AskResult>(`/api/chats/${id}`); }
+  deleteChat(id: number) { return this.http.delete(`/api/chats/${id}`); }
+
+  /** Live items per category (and 'all'), for the side nav. */
+  counts() { return this.http.get<Record<string, number>>('/api/items/counts'); }
+
   items(category: string) {
     return this.http.get<Item[]>('/api/items', { params: { category } });
   }
@@ -45,6 +59,16 @@ export class ApiService {
   /** A proposal only: the item stays until a person approves the delete. */
   proposeDelete(itemId: string) {
     return this.http.post<ProposeResult>(`/api/items/${encodeURIComponent(itemId)}/delete`, {});
+  }
+
+  /** A proposal only: the item changes only after a person approves the exact new values. */
+  proposeUpdate(itemId: string, changes: ItemChanges) {
+    return this.http.post<ProposeResult>(`/api/items/${encodeURIComponent(itemId)}/update`, changes);
+  }
+
+  /** What the agents' library extracted from the item's file (summary, fields, transcript, on-screen text). */
+  extracted(itemId: string) {
+    return this.http.get<Extracted>(`/api/items/${encodeURIComponent(itemId)}/extracted`);
   }
 
   /** A proposal only: nothing is created until a person approves it. */

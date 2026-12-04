@@ -33,6 +33,26 @@ import { Store } from '../core/store.service';
               @if (dirty(p)) { <small>Editing changes the hash, so approve again after saving.</small> }
             </div>
           </div>
+          } @else if (p.action === 'library.update') {
+          <div class="card">
+            <span class="thumb">
+              <img [src]="store.mediaUrl(p.payload.kind === 'video' && p.payload.thumb ? p.payload.thumb : p.payload.media!)" alt="the item to change" />
+              @if (p.payload.kind === 'video') { <b>▶</b> }
+            </span>
+            <div class="body">
+              <div><span class="chip">edit</span>
+                <code title="hash of the exact payload you are approving">#{{ p.hash.slice(0, 8) }}</code></div>
+              <table class="diff">
+                @for (c of changes(p); track c.field) {
+                  <tr><th>{{ c.field }}</th><td><s>{{ c.before || '(empty)' }}</s></td><td>→ <strong>{{ c.after || '(empty)' }}</strong></td></tr>
+                }
+              </table>
+              <div class="row">
+                <button class="btn" (click)="store.approve(p)">Approve change</button>
+                <button class="btn ghost" (click)="store.reject(p)">Keep as is</button>
+              </div>
+            </div>
+          </div>
           } @else if (p.action === 'library.soft_delete') {
           <div class="card del">
             <span class="thumb">
@@ -89,7 +109,7 @@ import { Store } from '../core/store.service';
       <div class="scrim" (click)="closed.emit()"></div>
       <aside role="dialog" aria-label="Approvals">
         <header><h2>Approvals ({{ store.pending().length }})</h2><button (click)="closed.emit()" aria-label="Close">✕</button></header>
-        <p class="hint">Every save, collection, edit, move and delete waits here for you.</p>
+        <p class="hint">Every save, collection, edit (including moving to another category) and delete waits here for you.</p>
         @for (p of store.pending(); track p.id) {
           <ng-container *ngTemplateOutlet="card; context: { $implicit: p }" />
         } @empty { <p class="empty">All caught up.</p> }
@@ -118,6 +138,9 @@ import { Store } from '../core/store.service';
     .folder { display: grid; place-items: center; font-size: 30px; color: var(--brand); background: var(--brand-soft); }
     .chip.warn { background: color-mix(in srgb, var(--danger, #c2410c) 14%, transparent); color: var(--danger, #c2410c); }
     .del { border-color: color-mix(in srgb, var(--danger, #c2410c) 35%, var(--border)); }
+    .diff { border-collapse: collapse; font-size: 13px; } .diff th { text-align: left; color: var(--muted); font-weight: 500;
+      padding: 2px 8px 2px 0; text-transform: capitalize; vertical-align: top; } .diff td { padding: 2px 6px 2px 0; vertical-align: top; }
+    .diff s { color: var(--muted); }
     .titles { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 2px; } .more { color: var(--muted); }`,
 })
 export class Approvals {
@@ -131,6 +154,16 @@ export class Approvals {
   setDraft(p: Proposal, v: string) { this.drafts.update(d => ({ ...d, [p.id]: v })); }
   dirty(p: Proposal) { return this.draft(p) !== this.field(p); }
   heading(p: Proposal) {
-    return { 'library.collect': 'Save this collection?', 'library.soft_delete': 'Delete this item?' }[p.action] ?? 'Save this to your library?';
+    return { 'library.collect': 'Save this collection?', 'library.soft_delete': 'Delete this item?',
+             'library.update': 'Change this item?' }[p.action] ?? 'Save this to your library?';
+  }
+  /** Before/after rows of an edit, only for fields that change. */
+  changes(p: Proposal) {
+    const b = p.payload.before; const a = p.payload;
+    if (!b) return [];
+    const fmt = (v: unknown) => Array.isArray(v) ? v.join(', ') : String(v ?? '');
+    return (['title', 'category', 'tags', 'text'] as const)
+      .map(f => ({ field: f === 'text' ? 'note' : f, before: fmt(b[f]), after: fmt(a[f]) }))
+      .filter(c => c.before !== c.after);
   }
 }

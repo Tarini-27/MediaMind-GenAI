@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS searches (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id     TEXT NOT NULL REFERENCES users(id),
     query       TEXT NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    run_id      TEXT                          -- the run that answered it (its trace holds the answer)
 );
 CREATE INDEX IF NOT EXISTS searches_user ON searches(user_id, id);
 
@@ -90,6 +91,8 @@ CREATE TABLE IF NOT EXISTS proposals (
     payload        TEXT NOT NULL,               -- JSON, exactly what the human sees and approves
     status         TEXT NOT NULL,               -- pending | approved | rejected | executed
     approved_hash  TEXT,                        -- hash of the payload at approval time
+    approved_at    TEXT,                        -- when a person approved it (signed)
+    approval_sig   TEXT,                        -- "<key id>:<HMAC-SHA256>" made by the Approve endpoint (control/signing.py)
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
 );
@@ -164,6 +167,12 @@ def init_db(seed: bool = True) -> None:
             conn.execute("ALTER TABLE items ADD COLUMN thumb TEXT")
         if "password_hash" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)")}:
             conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+        if "run_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(searches)")}:
+            conn.execute("ALTER TABLE searches ADD COLUMN run_id TEXT")     # chat history: reopen from the trace
+        pcols = {r["name"] for r in conn.execute("PRAGMA table_info(proposals)")}
+        for col in ("approved_at", "approval_sig"):          # signed approvals (older databases lack them)
+            if col not in pcols:
+                conn.execute(f"ALTER TABLE proposals ADD COLUMN {col} TEXT")
         empty = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0
         if seed and empty and os.environ.get("MEDIAMIND_SEED", "1") != "0":
             _seed(conn)

@@ -73,6 +73,32 @@ def save_item(payload: dict) -> dict:
     return get_item(rid)  # type: ignore[return-value]
 
 
+CATEGORIES = ("recipe", "workout", "place", "learning", "other")
+
+
+def count_items(user_id: str) -> dict[str, int]:
+    """Live items per category, plus 'all': what the side nav shows, without loading the items themselves."""
+    with connect() as c:
+        rows = c.execute("SELECT category, count(*) FROM items WHERE user_id = ? AND deleted_at IS NULL "
+                         "GROUP BY category", (user_id,)).fetchall()
+    out = {r[0]: r[1] for r in rows}
+    out["all"] = sum(out.values())
+    return out
+
+
+def update_item(payload: dict) -> dict:
+    """Change an item's title, category, tags or note. Only the owner, only live items.
+    Like save_item, only call this through the approval gate."""
+    with connect() as c:
+        cur = c.execute("UPDATE items SET title = ?, category = ?, tags = ?, text = ? "
+                        "WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                        (payload["title"], payload["category"], json.dumps(payload.get("tags", [])),
+                         payload.get("text", ""), payload["item_id"], payload["user_id"]))
+    if cur.rowcount != 1:
+        raise LookupError("item is gone; nothing changed")
+    return get_item(payload["item_id"])  # type: ignore[return-value]
+
+
 def soft_delete(user_id: str, record_id: str) -> bool:
     """Hide a record (recoverable). Only the owner can delete. Returns True if something was deleted.
     Like save_item, only call this through the approval gate."""

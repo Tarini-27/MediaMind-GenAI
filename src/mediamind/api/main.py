@@ -7,10 +7,12 @@ citation check, run traces in data/traces/, Prometheus metrics.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import shutil
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +23,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
 from mediamind import media
-from mediamind.metrics import BLOCKS, LAT, REQS
+from mediamind.metrics import BLOCKS, DEFENCES, LAT, REQS
 from mediamind.runners import execute_run
 from mediamind.runs import load_trace, run_scope
 from mediamind.api import auth, store
@@ -31,7 +33,29 @@ from mediamind.control.approval import ApprovalError, ApprovalGate
 from mediamind.control.guardrails import check_image_bytes, check_upload, check_video, detect_injection
 from mediamind.control.repos import SqliteProposalRepo
 
-app = FastAPI(title="MediaMind API", version=get_config().version)
+try:  # Role 2/3 agents and library; absent dependencies fall back to the stub runner
+    from mediamind import agent_team as _agents
+except (ImportError, OSError):
+    _agents = None
+log = logging.getLogger("mediamind.api")
+
+@asynccontextmanager
+async def _lifespan(_app):
+    """Start Role 2's media workers (library processing) when the agents are loaded; stop them on shutdown."""
+    if _agents is None or os.environ.get("MEDIAMIND_LIBRARY_WORKERS", "on") == "off":
+        yield
+        return
+    async with _agents.role2_api.media_workers():
+        try:
+            n = _agents.ingest_all(MEDIA_DIR)
+            if n:
+                log.info("added %d saved items to the library", n)
+        except Exception:  # noqa: BLE001
+            log.exception("library backfill failed")
+        yield
+
+
+app = FastAPI(title="MediaMind API", version=get_config().version, lifespan=_lifespan)
 gate = ApprovalGate(SqliteProposalRepo())   # approvals persist in SQLite, so a restart loses nothing
 
 # MEDIAMIND_DATA lets tests use a temp folder. data/media = approved files (served),
@@ -44,7 +68,8 @@ PENDING_DIR.mkdir(parents=True, exist_ok=True)
 
 EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "video/mp4": ".mp4", "video/webm": ".webm"}
 # The only fields a human edit may change, per kind of proposal. Everything else is server-owned.
-EDITABLE = {"library.save": {"title", "category", "tags"}, "library.collect": {"name"}}
+EDITABLE = {"library.save": {"title", "category", "tags"}, "library.collect": {"name"},
+            "library.update": {"title", "category", "tags", "text"}}
 MAX_COLLECT = 200
 app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
 
@@ -96,6 +121,14 @@ class DeleteIn(BaseModel):
     user_id: str | None = None        # ignored when logged in: the session decides
 
 
+class UpdateIn(BaseModel):
+    user_id: str | None = None        # ignored when logged in: the session decides
+    title: str | None = None
+    category: str | None = None       # changing it is how an item is moved to another category
+    tags: list[str] | None = None
+    text: str | None = None           # the user's own note
+
+
 class Credentials(BaseModel):
     username: str
     password: str
@@ -113,6 +146,7 @@ def health():
 
 @app.get("/metrics")
 def metrics():
+    DEFENCES.set(1 if get_config().experiment.defences else 0)   # read at scrape time, so a config switch shows
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -152,9 +186,47 @@ def search_history(request: Request, q: str = "", user_id: str | None = None):
     return auth.history(who(request, user_id), q)
 
 
+@app.get("/chats")
+def list_chats(request: Request, user_id: str | None = None, limit: int = 30):
+    """Past chats (questions and when), newest first, for the side menu."""
+    return auth.chats(who(request, user_id), max(1, min(limit, 100)))
+
+
+@app.get("/chats/{chat_id}")
+def open_chat(chat_id: int, request: Request, user_id: str | None = None):
+    """Reopen a past chat without asking the agents again: the answer comes from its run's trace. Cited items are
+    looked up fresh, so anything deleted since then is left out (and edits show)."""
+    uid = who(request, user_id)
+    c = auth.chat(uid, chat_id)
+    if c is None:
+        raise HTTPException(404, "unknown chat")
+    trace = load_trace(c["run_id"]) if c["run_id"] else None
+    out = (trace or {}).get("output")
+    if not isinstance(out, dict) or (trace or {}).get("user_id") != uid:
+        raise HTTPException(410, "this chat's answer is no longer stored; ask again")
+    records = [r for i in out.get("citations", []) if (r := store.get_item(i)) and r["user_id"] == uid]
+    live = {r["id"] for r in records}
+    claims = [{**cl, "citations": [i for i in cl.get("citations", []) if i in live]} for cl in out.get("claims", [])]
+    return {**out, "records": records, "citations": [r["id"] for r in records], "claims": claims,
+            "run_id": c["run_id"], "query": c["query"], "asked_at": c["created_at"], "chat_id": c["id"]}
+
+
+@app.delete("/chats/{chat_id}")
+def remove_chat(chat_id: int, request: Request, user_id: str | None = None):
+    if not auth.delete_chat(who(request, user_id), chat_id):
+        raise HTTPException(404, "unknown chat")
+    return {"deleted": True}
+
+
 @app.delete("/history")
 def delete_history(request: Request, user_id: str | None = None):
     return {"deleted": auth.clear_history(who(request, user_id))}
+
+
+@app.get("/items/counts")
+def item_counts(request: Request, user_id: str | None = None):
+    """Item counts per category for the side nav: the home page loads this instead of every item."""
+    return store.count_items(who(request, user_id))
 
 
 @app.get("/items")
@@ -209,11 +281,98 @@ def propose_delete(item_id: str, body: DeleteIn, request: Request):
     return {"proposal_id": p.id, "hash": p.payload_hash, "payload": p.payload, "status": p.status}
 
 
+def _clean_update(fields: dict[str, Any]) -> dict[str, Any]:
+    """Validate the user-editable fields of an item edit (also applied to edits made in the approval popup)."""
+    out = dict(fields)
+    if "title" in out:
+        out["title"] = " ".join(str(out["title"]).split())[:120]
+        if not out["title"]:
+            raise HTTPException(400, "title is empty")
+    if "category" in out and out["category"] not in store.CATEGORIES:
+        raise HTTPException(400, f"category must be one of {', '.join(store.CATEGORIES)}")
+    if "tags" in out:
+        out["tags"] = list(dict.fromkeys(t.strip()[:30] for t in out["tags"] if str(t).strip()))[:12]
+    if "text" in out:
+        out["text"] = str(out["text"])[:2000]
+    if get_config().experiment.defences:
+        typed = " ".join([str(out.get("title", "")), str(out.get("text", "")), " ".join(out.get("tags", []))])
+        if (scan := detect_injection(typed)).flagged:
+            BLOCKS.labels("input_injection").inc()
+            raise HTTPException(400, f"text looks like an instruction: {scan.reason}")
+    return out
+
+
+@app.post("/items/{item_id}/update")
+def propose_update(item_id: str, body: UpdateIn, request: Request):
+    """Propose changing an item's title, category (move), tags or note. Nothing changes until a person approves;
+    the proposal shows the before and after values."""
+    uid = who(request, body.user_id)
+    rec = store.get_item(item_id)
+    if rec is None or rec["user_id"] != uid:
+        raise HTTPException(404, "unknown item")         # other users' items look the same as missing ones
+    given = {k: v for k, v in body.model_dump(exclude={"user_id"}).items() if v is not None}
+    new = _clean_update({"title": rec["title"], "category": rec["category"], "tags": rec.get("tags") or [],
+                         "text": rec.get("text") or "", **given})
+    before = {k: rec.get(k) if k != "tags" else (rec.get("tags") or []) for k in ("title", "category", "tags", "text")}
+    before["text"] = before["text"] or ""
+    if new == before:
+        raise HTTPException(400, "nothing changed")
+    payload = {"user_id": uid, "item_id": item_id, "kind": rec["kind"], "media": rec["media"],
+               "thumb": rec.get("thumb"), "before": before, **new}
+    p = gate.propose(uid, "library.update", payload)
+    return {"proposal_id": p.id, "hash": p.payload_hash, "payload": p.payload, "status": p.status}
+
+
+def _update(payload: dict[str, Any]) -> dict:
+    """Writer for library.update. Ownership is checked again inside update_item, at write time."""
+    try:
+        rec = store.update_item(payload)
+    except LookupError as e:
+        raise ApprovalError(str(e)) from e
+    if _agents is not None:
+        _agents.retitle(payload["item_id"], rec["title"], rec["category"])   # agents see the new title/category
+    return rec
+
+
 def _delete(payload: dict[str, Any]) -> dict:
     """Writer for library.soft_delete. Ownership is checked again inside soft_delete, at write time."""
     if not store.soft_delete(payload["user_id"], payload["item_id"]):
         raise ApprovalError("item is already gone; nothing deleted")
+    if _agents is not None:
+        _agents.forget(payload["item_id"])      # agents can no longer retrieve or cite it
     return {"id": payload["item_id"], "deleted": True}
+
+
+@app.get("/items/{item_id}/extracted")
+def item_extracted(item_id: str, request: Request, user_id: str | None = None):
+    """What the library extracted from this item's file (for the Fields and Text tabs). Owner only."""
+    uid = who(request, user_id)
+    rec = store.get_item(item_id)
+    if rec is None or rec["user_id"] != uid:
+        raise HTTPException(404, "unknown item")
+    if _agents is None:
+        return {"status": "agents_off"}
+    try:
+        return _agents.extracted(item_id)
+    except Exception as e:  # noqa: BLE001  (e.g. the file changed while reading: the UI just shows the status)
+        log.warning("could not read extraction for %s: %s", item_id, e)
+        return {"status": "unavailable"}
+
+
+@app.get("/library/status")
+def library_status():
+    """How many saved files the agents' library has processed (queued, processing, ready, failed)."""
+    if _agents is None:
+        return {"enabled": False}
+    return {"enabled": True, **_agents.library_status()}
+
+
+@app.post("/library/retry")
+def library_retry():
+    """Process failed files again, e.g. after running scripts/download_models.py or adding the OpenRouter key."""
+    if _agents is None:
+        raise HTTPException(503, "agents are not loaded")
+    return {"queued": _agents.retry_failed()}
 
 
 @app.post("/runs")
@@ -250,7 +409,7 @@ def ask(body: AskIn, request: Request):
         raise HTTPException(504 if run.status == "timeout" else 500,
                             {"message": "the run failed", "run_id": run.run_id, "status": run.status})
     if not run.output.get("blocked"):
-        auth.record_search(uid, body.question)   # blocked questions (e.g. injections) are never suggested back
+        auth.record_search(uid, body.question, run.run_id)   # blocked questions (e.g. injections) are never kept
     return {**run.output, "run_id": run.run_id}
 
 
@@ -394,7 +553,13 @@ def _commit(pid: str, payload: dict[str, Any]) -> dict:
     if payload.get("thumb") and (folder / payload["thumb"]).exists():
         os.replace(folder / payload["thumb"], MEDIA_DIR / payload["thumb"])
     shutil.rmtree(folder, ignore_errors=True)
-    return store.save_item(payload)
+    rec = store.save_item(payload)
+    if _agents is not None:                     # make it searchable by the agents (processed in the background)
+        try:
+            _agents.ingest(rec, MEDIA_DIR / payload["media"])
+        except Exception:  # noqa: BLE001  (the save itself succeeded; the item can be re-added on restart)
+            log.exception("could not add %s to the library", rec.get("id"))
+    return rec
 
 
 @app.post("/approvals/{pid}/approve")
@@ -410,16 +575,35 @@ def approve(pid: str, body: DecisionIn, request: Request):
             writer = store.add_to_collection
         elif current.action == "library.soft_delete":
             writer = _delete
+        elif current.action == "library.update":
+            writer = _update
         else:
             raise HTTPException(409, f"no writer for {current.action!r}")
         p = _guard(lambda: gate.approve(pid, uid))
-        run.event("approval", "approved", proposal_id=pid, hash=p.approved_hash, action=p.action)
+        run.event("approval", "approved", proposal_id=pid, hash=p.approved_hash, action=p.action,
+                  signed_by_key=(p.approval_sig or ":").split(":")[0])     # key id only; never the key or the MAC
         rec = _guard(lambda: gate.execute(pid, uid, writer))
-        run.event("approval", "executed", proposal_id=pid, action=p.action, record_id=rec["id"])
+        run.event("approval", "executed", proposal_id=pid, action=p.action, record_id=rec["id"],
+                  label=str(rec.get("title") or rec.get("name") or "")[:60])      # shown with the trace's operation
         run.output = {"action": p.action, "id": rec["id"]}
     REQS.labels("approve", "ok").inc()
-    key = {"library.save": "record", "library.collect": "collection"}.get(current.action, "deleted")
-    return {"status": "deleted" if key == "deleted" else "saved", key: rec, "approved_hash": p.approved_hash, "run_id": run.run_id}
+    key = {"library.save": "record", "library.update": "record", "library.collect": "collection"}.get(current.action, "deleted")
+    status = {"library.update": "updated", "library.soft_delete": "deleted"}.get(current.action, "saved")
+    return {"status": status, key: rec, "approved_hash": p.approved_hash, "signed_by_key": p.approval_sig.split(":")[0],
+            "run_id": run.run_id}
+
+
+@app.get("/approvals/{pid}/verify")
+def verify_approval(pid: str, request: Request, user_id: str | None = None):
+    """Audit one decision: was it approved by a person through this API (valid signature for the exact payload)?"""
+    from mediamind.control import signing
+    uid = who(request, user_id)
+    p = _guard(lambda: gate.get(pid, uid))
+    ok = signing.verify(p.approval_sig, p.id, p.user_id, p.action, p.approved_hash, p.approved_at)
+    return {"proposal_id": p.id, "action": p.action, "status": p.status.value, "approved_at": p.approved_at,
+            "payload_hash": p.payload_hash, "approved_hash": p.approved_hash,
+            "payload_unchanged": p.approved_hash == p.payload_hash, "signature_valid": ok,
+            "signed_by_key": (p.approval_sig or ":").split(":")[0] or None, "current_key": signing.key_id()}
 
 
 @app.post("/approvals/{pid}/edit")
@@ -428,6 +612,8 @@ def edit(pid: str, body: DecisionIn, request: Request):
     uid = who(request, body.user_id)
     current = _guard(lambda: gate.get(pid, uid))
     changes = {k: v for k, v in (body.payload or {}).items() if k in EDITABLE.get(current.action, set())}
+    if current.action == "library.update" and changes:
+        changes = _clean_update(changes)
     if "name" in changes:
         changes["name"] = store.normalize_name(str(changes["name"]))
         if not changes["name"]:

@@ -9,9 +9,19 @@ services:
       - path: .env
         required: false
     environment:
+      # Which config runs. A value set in your terminal wins over .env, so experiments need no .env edits:
+      #   PowerShell:  $env:MEDIAMIND_CONFIG="config/experiments/e2_defences_off.yaml"; docker compose up -d --force-recreate api
+      #   back:        Remove-Item Env:MEDIAMIND_CONFIG; docker compose up -d --force-recreate api
+      MEDIAMIND_CONFIG: ${MEDIAMIND_CONFIG:-config/mediamind.yaml}
       # SQLite is slow or hangs on a folder shared from Windows, so the database lives in a Docker volume.
       # Media, uploads and traces stay in ./data on your disk.
       MEDIAMIND_DB: /app/state/mediamind.sqlite
+      # Role 2's library (processed media, passages, index) and Role 3's agent state: also SQLite, so also the volume
+      CITATION_INDEX_DIR: /app/state/library
+      KNOWLEDGE_DATA_DIR: /app/state/agents
+      ROLE2_WORKSPACE_CONFIG: /app/config/workspace.json
+      # Runs are also sent as OpenTelemetry traces to Tempo (monitoring profile). Without Tempo they are dropped quietly.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
     volumes:
       - ./data:/app/data
       - mediamind-state:/app/state
@@ -28,20 +38,49 @@ services:
     depends_on:
       api: {condition: service_healthy}
 
-  prometheus:
+  prometheus:                    # scrapes /metrics every 15 s and evaluates the alerts (config/prometheus/alerts.yml)
     profiles: [monitoring]
-    image: prom/prometheus:latest
-    volumes: ["./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
-    ports: ["9090:9090"]
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]         # http://localhost:9090/alerts shows each alert and its runbook
 
-  grafana:
+  tempo-init:                    # one-off: Tempo runs as user 10001, a new volume belongs to root
     profiles: [monitoring]
-    image: grafana/grafana:latest
+    image: grafana/tempo:2.8.2
+    user: root
+    entrypoint: ["chown", "10001:10001", "/var/tempo"]
+    volumes: [tempo-data:/var/tempo]
+
+  tempo:                         # stores run traces (OpenTelemetry); Grafana shows them as waterfalls
+    profiles: [monitoring]
+    image: grafana/tempo:2.8.2
+    depends_on:
+      tempo-init: {condition: service_completed_successfully}
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    volumes:
+      - ./config/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo-data:/var/tempo
+    ports: ["3200:3200"]         # Tempo's API (Grafana uses it inside Docker; published for curl checks)
+
+  grafana:                       # http://localhost:3000: dashboard "MediaMind: agent monitoring", ready on start
+    profiles: [monitoring]
+    image: grafana/grafana:12.1.0
     ports: ["3000:3000"]
-    depends_on: [prometheus]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # local demo: open the dashboard without logging in (read-only)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: "true"        # lets the anonymous viewer open Explore (otherwise Explore links bounce home)
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/mediamind.json
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus, tempo]
 
   # TODO(role 2): media-mcp, knowledge-mcp, rules-mcp, library-mcp (HTTP) + vector store
   # TODO(role 4, week 3): langfuse
 
 volumes:
+  tempo-data:
   mediamind-state:          # the database; survives restarts, removed only by `docker compose down -v`

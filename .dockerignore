@@ -16,3 +16,8 @@ data/*.sqlite*
 data/uploads/
 data/traces/
 data/heldout/
+
+# Runtime data of the library and agents, E2 results, the team's own tests
+data/
+evaluation/results/
+tests_team/
