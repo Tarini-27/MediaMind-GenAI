@@ -1,23 +1,35 @@
-fastapi>=0.115,<1
-uvicorn>=0.30,<1
-pydantic>=2.7,<3
-httpx>=0.28,<1
-python-dotenv>=1,<2
-prometheus-client>=0.21,<1
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.7
+pyyaml>=6.0
+prometheus-client>=0.20
+requests>=2.32
+pillow>=10.1
+python-multipart>=0.0.9
+python-dotenv>=1.0
+langchain-core>=0.3
+langchain-openai>=0.3
+# dev
+pytest>=8.0
+httpx>=0.27
+
+# Role 3 agents and Role 2 library (src/mediamind/agents, library, security): LangGraph, FastMCP, BM25 + dense search
 langgraph>=1,<2
 langgraph-checkpoint-sqlite>=3,<4
 fastmcp>=2.14,<4
 rank-bm25==0.2.2
 numpy>=2,<3
 scikit-learn>=1.5,<2
-Pillow>=11,<13
 av>=14,<20
 imageio-ffmpeg>=0.5,<1
+jsonschema>=4.20,<5
+# Local speech-to-text and reranking for videos (large: torch is ~1-2 GB)
 torch>=2.4,<3
 transformers>=4.45,<6
 sentence-transformers>=3,<6
-# CPU ASR on Windows, Intel macOS and Linux; VAD is also used with MLX.
 faster-whisper>=1.1,<2
 mlx-whisper>=0.4,<1; sys_platform == "darwin" and platform_machine == "arm64"
-pytest>=8,<10
-jsonschema>=4.20,<5
+
+# Traces to Grafana Tempo (sent only when OTEL_EXPORTER_OTLP_ENDPOINT is set)
+opentelemetry-sdk>=1.30,<2
+opentelemetry-exporter-otlp-proto-http>=1.30,<2

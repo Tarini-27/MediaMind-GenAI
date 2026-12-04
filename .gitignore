@@ -1,25 +1,3 @@
-# Local Python environments and generated files
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-pytest-cache-files-*/
-.cache/
-*.egg-info/
-
-# Credentials and private runtime data
-.env
-.env.*
-!.env.example
-data/
-imports/
-MediaMind-Reels-50/
-*.log
-
-# Machine-specific dependency snapshots
-requirements-windows.local.txt
-
-# --- GitHub Python template (from Tarini-27/MediaMind-GenAI) ---
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -243,3 +221,42 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+data/traces/
+
+# ---- MediaMind (added) ----
+# Installed packages and build output: recreated by npm install / ng build, never committed
+node_modules/
+frontend/n
+frontend/.angular/
+frontend/dist/
+# Local runtime data: database, user uploads, run traces
+data/*.sqlite
+data/*.sqlite-*
+data/uploads/
+data/traces/
+# Playwright / test output
+test-results/
+playwright-report/
+
+# Agent engine runtime data (one database per user) and E2 trace folders
+data/engine/
+data/citation-index/
+data/agents.sqlite3*
+data/memory.sqlite3*
+evaluation/results/*/traces/
+
+# Local models for media processing (scripts/download_models.py, ~1 GB) and local evaluation datasets
+data/models/
+data/eval-dataset/
+
+# Approval signing key (control/signing.py): secret, never committed
+data/approval.key
+*.key
+
+# Uploaded media stays local; only the demo seed images (loaded by db.py on first start) are in git
+data/media/*
+!data/media/recipe_*
+!data/media/workout_*
+!data/media/place_*
+!data/media/learn_*

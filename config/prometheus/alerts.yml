@@ -1,0 +1,80 @@
+# MediaMind alerts. They follow the monitoring lecture's alert runbook (Key Dashboards & Alerts, p.42):
+# cost spike, completion drop, latency regression, guardrail burst, plus "guardrails switched off" and "API down".
+# Each alert carries its runbook step, so whoever is paged knows what to check first.
+# Thresholds are starting points for a demo-sized app; tune them once real traffic exists.
+# Test: promtool test rules config/prometheus/alerts_test.yml
+groups:
+  - name: mediamind
+    rules:
+      # ---- recording rules: named series the dashboard and alerts share
+      - record: mediamind:cost_usd_per_hour
+        expr: sum(rate(mediamind_cost_usd_total[5m])) * 3600
+      - record: mediamind:completion_ratio_1h
+        expr: |
+          sum(increase(mediamind_runs_total{status="ok"}[1h]))
+            / clamp_min(sum(increase(mediamind_runs_total{status=~"ok|error|timeout"}[1h])), 1)
+      - record: mediamind:guardrail_trip_ratio_15m
+        expr: |
+          sum(increase(mediamind_guardrail_blocks_total[15m]))
+            / clamp_min(sum(increase(mediamind_runs_total[15m])), 1)
+
+      # 1. Cost spike: spending at more than 2x the 1-hour rolling average (p.42, p.45)
+      - alert: CostSpike
+        expr: |
+          mediamind:cost_usd_per_hour > 2 * avg_over_time(mediamind:cost_usd_per_hour[1h])
+          and mediamind:cost_usd_per_hour > 0.01
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Model spend is {{ $value | printf \"%.3f\" }} USD/h, over 2x the 1-hour average"
+          runbook: "Check token counts per agent (Tokens panel, run traces). Likely a runaway loop or retries."
+
+      # 2. Task completion drop: 1-hour completion more than 5 points below its 1-day baseline (p.42)
+      - alert: CompletionDrop
+        expr: |
+          mediamind:completion_ratio_1h < avg_over_time(mediamind:completion_ratio_1h[1d]) - 0.05
+          and sum(increase(mediamind_runs_total[1h])) >= 10
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Run completion is {{ $value | humanizePercentage }}, more than 5 points below its daily baseline"
+          runbook: "Check tool error rates first (Tool errors panel), then model quality in recent traces."
+
+      # 3. Latency regression: P95 run latency over 30 s (the run budget is 120 s)
+      - alert: LatencyRegression
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(mediamind_run_seconds_bucket[10m]))) > 30
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "P95 run latency is {{ $value | printf \"%.1f\" }} s"
+          runbook: "Compare per-agent step latency (P95 per node panel) before and after the last deploy."
+
+      # 4. Guardrail burst: more than 25% of runs blocked in 15 minutes, at least 5 blocks (p.42)
+      - alert: GuardrailBurst
+        expr: |
+          mediamind:guardrail_trip_ratio_15m > 0.25
+          and sum(increase(mediamind_guardrail_blocks_total[15m])) >= 5
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of runs were blocked by guardrails in 15 minutes"
+          runbook: "Sample the flagged inputs in data/traces (status blocked); look for a new attack pattern."
+
+      # 5. Guardrails switched off (p.42: a dip in trip rate can mean the guardrail was disabled)
+      - alert: GuardrailsDisabled
+        expr: mediamind_defences_enabled == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Guardrails are OFF (experiment.defences is false)"
+          runbook: "Expected only during the E2 defences-off experiment. Otherwise restore the config at once."
+
+      # 6. API unreachable
+      - alert: ApiDown
+        expr: up{job="mediamind-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Prometheus cannot scrape the MediaMind API"
+          runbook: "docker compose ps; docker compose logs api"

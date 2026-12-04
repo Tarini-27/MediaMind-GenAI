@@ -1,0 +1,568 @@
+{
+  "uid": "mediamind-traces",
+  "title": "MediaMind: traces",
+  "tags": [
+    "mediamind"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 3,
+  "editable": true,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Metrics dashboard",
+      "type": "link",
+      "url": "/d/mediamind-main/mediamind-agent-monitoring",
+      "icon": "dashboard",
+      "keepTime": true,
+      "includeVars": false,
+      "targetBlank": false,
+      "asDropdown": false,
+      "tags": [],
+      "tooltip": ""
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "textbox",
+        "name": "trace_id",
+        "label": "Trace ID",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "hide": 0
+      },
+      {
+        "type": "textbox",
+        "name": "run_id",
+        "label": "Run ID",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "h": 2,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Click a Trace ID** in any table (or paste a Trace ID / Run ID at the top). Right below: what was asked and answered, each model call and each tool call, one line each. The waterfall follows; click a span there for the full JSON."
+      },
+      "id": 1
+    },
+    {
+      "type": "table",
+      "title": "Run ID lookup: ${run_id}",
+      "description": "The trace of one MediaMind run, by the run_id the API returns",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 2
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{span.mediamind.run_id=\"${run_id}\"} | select(span.mediamind.detail, span.mediamind.status, span.mediamind.blocked_by)",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show this trace above",
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "id": 2
+    },
+    {
+      "type": "table",
+      "title": "Request and response: ${trace_id}",
+      "description": "What was asked and what came back; for approvals, what changed. Full JSON: click the run span in the waterfall.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{trace:id = \"${trace_id}\" && name =~ \"run.*\"} | select(span.mediamind.question, span.mediamind.answer, span.mediamind.cited, span.mediamind.change, span.mediamind.status, span.mediamind.blocked_by)",
+          "limit": 1,
+          "spss": 100,
+          "tableType": "spans"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "id": 3
+    },
+    {
+      "type": "table",
+      "title": "Model calls (agent \u00b7 task \u00b7 reply)",
+      "description": "One row per model call: which agent, what it was asked to do, its reply in short, tokens. Full prompt and reply: click the llm span in the waterfall.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{trace:id = \"${trace_id}\" && name =~ \"llm.*\"} | select(span.mediamind.agent, span.mediamind.step, span.mediamind.reply, span.gen_ai.usage.input_tokens, span.gen_ai.usage.output_tokens)",
+          "limit": 1,
+          "spss": 100,
+          "tableType": "spans"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "id": 4
+    },
+    {
+      "type": "table",
+      "title": "Tool calls (agent \u00b7 input \u00b7 outcome \u00b7 result)",
+      "description": "One row per tool call through the permission hook: input, outcome (ok or blocked:...), result in short. Full JSON: click the tool span.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{trace:id = \"${trace_id}\" && name =~ \"tool.*\"} | select(span.mediamind.agent, span.mediamind.input, span.mediamind.outcome, span.mediamind.output)",
+          "limit": 1,
+          "spss": 100,
+          "tableType": "spans"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "id": 5
+    },
+    {
+      "type": "traces",
+      "title": "Trace waterfall: ${trace_id}",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 16,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "${trace_id}",
+          "limit": 20
+        }
+      ],
+      "id": 6
+    },
+    {
+      "type": "table",
+      "title": "Recent runs",
+      "description": "",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{resource.service.name=\"mediamind\" && name=~\"run.*\"} | select(span.mediamind.detail, span.mediamind.status, span.mediamind.blocked_by)",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show this trace above",
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "id": 7
+    },
+    {
+      "type": "table",
+      "title": "Blocked runs",
+      "description": "Runs a guardrail stopped",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{span.mediamind.status=\"blocked\"} | select(span.mediamind.detail, span.mediamind.status, span.mediamind.blocked_by)",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show this trace above",
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "id": 8
+    },
+    {
+      "type": "table",
+      "title": "Guardrail blocks (any layer)",
+      "description": "Input check, classifier, tool-output quarantine, citation check",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 49
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{name=~\"guardrail.*\" && span.mediamind.blocked=true} | select(span.mediamind.reason)",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show this trace above",
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "id": 9
+    },
+    {
+      "type": "table",
+      "title": "Slow or failed runs",
+      "description": "",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 49
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{name=~\"run.*\" && (duration > 10s || span.mediamind.status=~\"error|timeout|budget_exceeded\")} | select(span.mediamind.detail, span.mediamind.status, span.mediamind.blocked_by)",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show this trace above",
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "id": 10
+    },
+    {
+      "type": "table",
+      "title": "Runs with defences off (E2 baseline)",
+      "description": "",
+      "datasource": {
+        "type": "tempo",
+        "uid": "mediamind-tempo"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 58
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "mediamind-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{name=~\"run.*\" && span.mediamind.defences=false} | select(span.mediamind.detail, span.mediamind.status, span.mediamind.blocked_by)",
+          "limit": 20,
+          "tableType": "traces"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show this trace above",
+                    "url": "/d/mediamind-traces/mediamind-traces?var-trace_id=${__value.raw}&${run_id:queryparam}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "id": 11
+    }
+  ]
+}

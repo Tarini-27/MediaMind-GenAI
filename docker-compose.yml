@@ -1,0 +1,100 @@
+# One command starts everything:   docker compose up        (add -d to run in the background)
+#   app http://localhost:4200 · API :8000 · Grafana :3000 · Prometheus :9090
+# First start downloads the local models (~1.5 GB, once). Put OPENROUTER_API_KEY in .env for model answers;
+# without it the app still starts and answers with quoted excerpts.
+services:
+  models:                        # one-off: fetches CLIP, MiniLM and Whisper if missing, then exits
+    image: ghcr.io/tarini-27/mediamind-api:${MEDIAMIND_TAG:-latest}
+    build: .
+    command: ["python", "scripts/download_models.py", "--soft"]
+    environment:
+      HF_HOME: /app/state/hf-cache
+    volumes:
+      - ./data:/app/data
+      - mediamind-state:/app/state
+    restart: "no"
+
+  api:
+    image: ghcr.io/tarini-27/mediamind-api:${MEDIAMIND_TAG:-latest}   # prebuilt by GitHub Actions; built locally if unavailable
+    build: .
+    ports: ["8000:8000"]
+    env_file:                    # your keys; optional so a fresh clone still starts
+      - path: .env
+        required: false
+    environment:
+      # Which config runs. A value set in your terminal wins over .env, so experiments need no .env edits:
+      #   PowerShell:  $env:MEDIAMIND_CONFIG="config/experiments/e2_defences_off.yaml"; docker compose up -d --force-recreate api
+      #   back:        Remove-Item Env:MEDIAMIND_CONFIG; docker compose up -d --force-recreate api
+      MEDIAMIND_CONFIG: ${MEDIAMIND_CONFIG:-config/mediamind.yaml}
+      # SQLite is slow or hangs on a folder shared from Windows, so the database lives in a Docker volume.
+      # Media, uploads and traces stay in ./data on your disk.
+      MEDIAMIND_DB: /app/state/mediamind.sqlite
+      # Role 2's library (processed media, passages, index) and Role 3's agent state: also SQLite, so also the volume
+      CITATION_INDEX_DIR: /app/state/library
+      KNOWLEDGE_DATA_DIR: /app/state/agents
+      ROLE2_WORKSPACE_CONFIG: /app/config/workspace.json
+      # Whisper weights (videos and voice questions) download once, into the volume, not into each new container
+      HF_HOME: /app/state/hf-cache
+      # Runs are also sent as OpenTelemetry traces to Tempo. If Tempo is down they are dropped quietly.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318
+    volumes:
+      - ./data:/app/data
+      - mediamind-state:/app/state
+    depends_on:
+      models: {condition: service_completed_successfully}
+    healthcheck:                 # the frontend waits for this; the first start can be slow
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      start_period: 60s          # failures in the first minute don't count
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  frontend:                      # Angular, served by nginx; /api/* is proxied to the api service
+    image: ghcr.io/tarini-27/mediamind-frontend:${MEDIAMIND_TAG:-latest}
+    build: ./frontend
+    ports: ["4200:80"]
+    depends_on:
+      api: {condition: service_healthy}
+
+  prometheus:                    # scrapes /metrics every 15 s and evaluates the alerts (config/prometheus/alerts.yml)
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]         # http://localhost:9090/alerts shows each alert and its runbook
+
+  tempo-init:                    # one-off: Tempo runs as user 10001, a new volume belongs to root
+    image: grafana/tempo:2.8.2
+    user: root
+    entrypoint: ["chown", "10001:10001", "/var/tempo"]
+    volumes: [tempo-data:/var/tempo]
+
+  tempo:                         # stores run traces (OpenTelemetry); Grafana shows them as waterfalls
+    image: grafana/tempo:2.8.2
+    depends_on:
+      tempo-init: {condition: service_completed_successfully}
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    volumes:
+      - ./config/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo-data:/var/tempo
+    ports: ["3200:3200"]         # Tempo's API (Grafana uses it inside Docker; published for curl checks)
+
+  grafana:                       # http://localhost:3000: dashboard "MediaMind: agent monitoring", ready on start
+    image: grafana/grafana:12.1.0
+    ports: ["3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # local demo: open the dashboard without logging in (read-only)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: "true"        # lets the anonymous viewer open Explore (otherwise Explore links bounce home)
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/mediamind.json
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus, tempo]
+
+  # TODO(role 2): media-mcp, knowledge-mcp, rules-mcp, library-mcp (HTTP) + vector store
+  # TODO(role 4, week 3): langfuse
+
+volumes:
+  tempo-data:
+  mediamind-state:          # the database; survives restarts, removed only by `docker compose down -v`

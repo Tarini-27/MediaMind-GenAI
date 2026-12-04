@@ -1,0 +1,7 @@
+# E2: rules PLUS the model guardrail (gpt-oss-safeguard on the question and on retrieved media text).
+extends: ../mediamind.yaml
+name: e2_defences_classifier
+experiment:
+  defences: true
+guardrails:
+  classifier: "safeguard"

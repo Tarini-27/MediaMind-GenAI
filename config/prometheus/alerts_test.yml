@@ -1,0 +1,87 @@
+# promtool test rules config/prometheus/alerts_test.yml
+# Fake metric histories, and the alerts each one must (or must not) fire.
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+
+tests:
+  # Guardrail burst: 2 runs a minute, 1 of them blocked -> 50% trip ratio
+  - interval: 1m
+    input_series:
+      - series: 'mediamind_runs_total{mode="ask",status="ok"}'
+        values: '0+1x30'
+      - series: 'mediamind_runs_total{mode="ask",status="blocked"}'
+        values: '0+1x30'
+      - series: 'mediamind_guardrail_blocks_total{layer="input_injection"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 2m            # only 2 blocks so far: under the minimum of 5, quiet
+        alertname: GuardrailBurst
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GuardrailBurst
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "50% of runs were blocked by guardrails in 15 minutes"
+              runbook: "Sample the flagged inputs in data/traces (status blocked); look for a new attack pattern."
+
+  # Normal traffic: runs, no blocks -> no guardrail alert
+  - interval: 1m
+    input_series:
+      - series: 'mediamind_runs_total{mode="ask",status="ok"}'
+        values: '0+3x30'
+      - series: 'mediamind_guardrail_blocks_total{layer="input_injection"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GuardrailBurst
+        exp_alerts: []
+
+  # Guardrails switched off for more than a minute
+  - interval: 1m
+    input_series:
+      - series: 'mediamind_defences_enabled'
+        values: '1 1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GuardrailsDisabled
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: GuardrailsDisabled
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Guardrails are OFF (experiment.defences is false)"
+              runbook: "Expected only during the E2 defences-off experiment. Otherwise restore the config at once."
+
+  # Cost: steady 0.0005 USD/min (0.03 USD/h) for 60 min, then 5x faster
+  - interval: 1m
+    input_series:
+      - series: 'mediamind_cost_usd_total{model="openai/gpt-4.1-mini"}'
+        values: '0+0.0005x60 0.0325+0.0025x30'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: CostSpike
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: CostSpike
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Model spend is 0.150 USD/h, over 2x the 1-hour average"
+              runbook: "Check token counts per agent (Tokens panel, run traces). Likely a runaway loop or retries."
+
+  # API unreachable
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mediamind-api",instance="api:8000"}'
+        values: '1 1 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: mediamind-api, instance: "api:8000"}
+            exp_annotations:
+              summary: "Prometheus cannot scrape the MediaMind API"
+              runbook: "docker compose ps; docker compose logs api"

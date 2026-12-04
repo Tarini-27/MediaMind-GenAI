@@ -1,0 +1,6 @@
+# Guardrail test only: one tool call per run. Budgets stay on even with defences off, so every search
+# stops with budget_exceeded in both modes.
+extends: ../mediamind.yaml
+name: test_budget_tiny
+budgets:
+  max_tool_calls_per_run: 1

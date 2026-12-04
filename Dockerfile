@@ -1,14 +1,11 @@
-FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/models
-WORKDIR /gather
-COPY requirements.txt ./
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir -r requirements.txt
-RUN useradd --uid 10001 --create-home gather && mkdir /data /models && chown gather:gather /data /models
-COPY --chown=gather:gather start.py ./
-COPY --chown=gather:gather src ./src
-COPY --chown=gather:gather static ./static
-COPY --chown=gather:gather config/workspace.json ./config/workspace.json
-ENV PYTHONPATH=/gather/src KNOWLEDGE_DATA_DIR=/data CITATION_INDEX_DIR=/data/citation-index
-USER gather
-CMD ["python", "start.py", "--host", "0.0.0.0"]
+FROM python:3.13-slim
+WORKDIR /app
+# ffmpeg/ffprobe: video validation and thumbnails
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+# CPU-only torch (local speech-to-text and reranking for videos): about 5x smaller than the default CUDA build
+RUN python3 -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+COPY . .
+ENV PYTHONPATH=/app/src:/app
+EXPOSE 8000
+CMD ["uvicorn", "mediamind.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
