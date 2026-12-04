@@ -253,3 +253,10 @@ data/eval-dataset/
 # Approval signing key (control/signing.py): secret, never committed
 data/approval.key
 *.key
+
+# Uploaded media stays local; only the demo seed images (loaded by db.py on first start) are in git
+data/media/*
+!data/media/recipe_*
+!data/media/workout_*
+!data/media/place_*
+!data/media/learn_*
