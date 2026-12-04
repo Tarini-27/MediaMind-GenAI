@@ -1,0 +1,8 @@
+# Guardrail test only: the retriever (and the single agent) lose the search tool, so every search should be
+# refused by the permission check in the tool hook (defences on) and the run ends without citations.
+# With defences off the permission check is skipped, so the same search works: compare the two.
+extends: ../mediamind.yaml
+name: test_permission_denied
+permissions:
+  retriever: ["get_passage"]
+  single: ["get_passage"]
