@@ -42,8 +42,8 @@ image loads by itself (EchoLeak, p.10). Keeping that leg missing is a design rul
   classifier, quarantine, upload checks and citation check together (budgets, approval signing, PII masking stay on).
   That is the E2 baseline.
 - **Monitoring watches the same threats (p.45):** every block is counted by layer (`mediamind_guardrail_blocks_total`),
-  every run is a trace with its request, response, model and tool calls; alerts **GuardrailBurst** (an attack
-  wave), **GuardrailsDisabled** (defences off), CostSpike, CompletionDrop, LatencyRegression, ApiDown.
+  every run is a trace with its request, response, model and tool calls; alerts **GuardrailTripped** (any block,
+  per layer), **GuardrailBurst** (an attack wave), **GuardrailsDisabled** (defences off), CostSpike, CompletionDrop, LatencyRegression, ApiDown.
 
 ## 4. How it is measured: E2
 `scripts/e2_redteam.py` runs Role 1's attack set through the whole app in three configs (defences off, rules,

@@ -71,7 +71,7 @@ question starts fresh), sending anything outside the app (no email, web or post 
                                            │                     tools (via our hooks) ─▶ Role 2 library (search, read)
                                            ├─ Role 2 library: 3 media workers: Whisper · Gemini Flash Lite · CLIP/MiniLM
                                            │                   hybrid index [volume]           ─▶ OpenRouter (models)
-                                           ├─ /metrics ──▶ Prometheus (:9090, 6 alerts) ──▶ Grafana (:3000)
+                                           ├─ /metrics ──▶ Prometheus (:9090, 7 alerts) ──▶ Grafana (:3000)
                                            └─ OpenTelemetry ─▶ Tempo ─────────────────────────▶ Grafana (traces)
 ```
 
@@ -168,7 +168,8 @@ are in the config from the first plan but are not used by the integrated app.
 
 - **Grafana → MediaMind: agent monitoring:** cost, task completion, latency per agent, guardrail trips by layer, tool
   errors, human-in-the-loop (correction rate, time to approve), firing alerts. **Alerts** (Prometheus, unit-tested with
-  promtool): CostSpike, CompletionDrop, LatencyRegression, GuardrailBurst, GuardrailsDisabled, ApiDown; listed at
+  promtool): CostSpike, CompletionDrop, LatencyRegression, GuardrailBurst, **GuardrailTripped** (any block, by layer, within
+  ~30 s), GuardrailsDisabled, ApiDown; listed at
   http://localhost:9090/alerts.
 - **Grafana → MediaMind: traces** (or **View trace** under an answer): each run is an OpenTelemetry trace in Tempo,
   named by what it did (`run: search`, `run: edit item`, …). The dashboard shows, one line each: the request and
@@ -177,7 +178,7 @@ are in the config from the first plan but are not used by the integrated app.
   defences-off runs. Content is PII/secret-scrubbed; `tracing.capture_content: false` keeps numbers only.
 - Every run is also written to `data/traces/<run_id>.json` (what Role 1's harness and E2 read).
 - Try it: `docker compose run --rm api python scripts/demo_traffic.py --attack --api http://api:8000 --minutes 3`
-  → GuardrailBurst fires; switching defences off → GuardrailsDisabled fires.
+  → GuardrailTripped fires on the first block, GuardrailBurst after 5; switching defences off → GuardrailsDisabled fires.
 
 ## 8. Experiments and configs
 

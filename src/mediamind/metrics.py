@@ -39,7 +39,7 @@ DECISION_SECONDS = Histogram("mediamind_approval_decision_seconds", "Time from p
 # Create the label combinations the dashboard and alerts divide by, so series exist (at 0) from the first scrape.
 for _status in ("ok", "blocked", "error", "timeout"):
     RUNS.labels("ask", _status)
-for _layer in ("input_injection", "input_classifier", "tool_output_classifier", "output_citation", "approval_signature"):
+for _layer in ("input_injection", "input_classifier", "input_file", "tool_output_classifier", "output_citation", "approval_signature"):
     BLOCKS.labels(_layer)
 for _d in ("approved", "edited", "rejected"):
     DECISION_SECONDS.labels(_d)

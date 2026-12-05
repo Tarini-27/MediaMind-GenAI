@@ -1,5 +1,6 @@
 # MediaMind alerts. They follow the monitoring lecture's alert runbook (Key Dashboards & Alerts, p.42):
-# cost spike, completion drop, latency regression, guardrail burst, plus "guardrails switched off" and "API down".
+# cost spike, completion drop, latency regression, guardrail burst, plus "guardrail tripped" (every block),
+# "guardrails switched off" and "API down".
 # Each alert carries its runbook step, so whoever is paged knows what to check first.
 # Thresholds are starting points for a demo-sized app; tune them once real traffic exists.
 # Test: promtool test rules config/prometheus/alerts_test.yml
@@ -60,6 +61,16 @@ groups:
         annotations:
           summary: "{{ $value | humanizePercentage }} of runs were blocked by guardrails in 15 minutes"
           runbook: "Sample the flagged inputs in data/traces (status blocked); look for a new attack pattern."
+
+      # 4b. Guardrail tripped: any block in the last 2 minutes, per layer. Fires within ~30 s of a block
+      #     (15 s scrape + 15 s evaluation) and resolves 2 minutes after the last one. The burst rule above
+      #     is the one to page on in production; this one makes every single block visible.
+      - alert: GuardrailTripped
+        expr: sum by (layer) (increase(mediamind_guardrail_blocks_total[2m])) > 0
+        labels: {severity: info}
+        annotations:
+          summary: "Guardrail {{ $labels.layer }} blocked a request in the last 2 minutes"
+          runbook: "Open the Traces dashboard, filter status blocked; the run shows the input and why it was blocked."
 
       # 5. Guardrails switched off (p.42: a dip in trip rate can mean the guardrail was disabled)
       - alert: GuardrailsDisabled
