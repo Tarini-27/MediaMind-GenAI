@@ -7,6 +7,8 @@ across machines. The log maps m_id -> item_id, source_id and sha256; app_client.
 Usage (app running via docker compose, on an empty library: MEDIAMIND_SEED=0 and a fresh state volume):
   python eval/harness/upload_dev.py --dry-run          # list what would be uploaded, no requests
   python eval/harness/upload_dev.py                    # upload, approve, wait for processing, write the log
+  python eval/harness/upload_dev.py --split heldout --manifest <heldout>/media_manifest.csv \
+      --media-dir <heldout>/media --out <heldout>/logs/upload_heldout_<date>.csv --api <held-out app>
 
 Files come from eval/data/media/<filename> as listed in eval/data/media_manifest.csv (split=dev). They go up in
 m_id order, up to 3 per batch within one category (the product's per-upload limit). The title of each item is its
@@ -31,8 +33,8 @@ COLS = ["m_id", "file", "media_type", "category", "batch_no", "item_id", "source
         "processing_s"]
 
 
-def plan(manifest):
-    rows = [r for r in csv.DictReader(open(manifest, encoding="utf-8")) if r.get("split", "dev") == "dev"]
+def plan(manifest, split="dev"):
+    rows = [r for r in csv.DictReader(open(manifest, encoding="utf-8")) if r.get("split", "dev") == split]
     rows.sort(key=lambda r: r["media_id"])
     by_cat = {}
     for r in rows:
@@ -55,12 +57,15 @@ def main():
     p.add_argument("--timeout", type=int, default=900, help="seconds to wait for one item's processing")
     p.add_argument("--force", action="store_true", help="overwrite an existing log")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--split", default="dev", choices=["dev", "heldout"], help="manifest rows to upload")
+    p.add_argument("--media-dir", type=Path, default=EVAL_DIR / "data" / "media",
+                   help="folder with the files (held-out: the locked folder outside the repo)")
     a = p.parse_args()
 
-    batches = plan(a.manifest)
-    media_dir = EVAL_DIR / "data" / "media"
+    batches = plan(a.manifest, a.split)
+    media_dir = a.media_dir.resolve()
     missing = [r["filename"] for _, b in batches for r in b if not (media_dir / r["filename"]).exists()]
-    print(f"{sum(len(b) for _, b in batches)} dev files in {len(batches)} batches; missing locally: {len(missing)}")
+    print(f"{sum(len(b) for _, b in batches)} {a.split} files in {len(batches)} batches; missing locally: {len(missing)}")
     if missing:
         sys.exit("Missing media (unzip the shared dev media into eval/data/media/): " + ", ".join(missing[:10]))
     if a.dry_run:
@@ -91,7 +96,7 @@ def main():
                    "category": cat, "batch_no": n, "item_id": "", "source_id": "", "sha256": sha,
                    "status": "", "reason": "", "processing_s": ""}
             try:
-                row["item_id"] = app.upload(path.relative_to(REPO), cat, r["media_id"])
+                row["item_id"] = app.upload(path.relative_to(REPO) if path.is_relative_to(REPO) else path, cat, r["media_id"])
                 row["source_id"] = "s_" + sha
                 row["status"] = "ok"
                 started[r["media_id"]] = time.time()

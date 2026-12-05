@@ -1,0 +1,127 @@
+{
+  "split": "dev",
+  "run": "/Users/soumya/Documents/Soumya/IITB/GenAI/Proj/MediaMind-GenAI/eval/results/e1_dev/e1_c0_workflow/run_1",
+  "qa": {
+    "overall": {
+      "cases": 10,
+      "passed": 3,
+      "pending_judge": 5,
+      "pass_rate": 0.3,
+      "pass_rate_judged_only": 0.6,
+      "correct": 4,
+      "citations_ok": 0.4286,
+      "mean_support_recall": 0.6714,
+      "abstention_rate_on_not_found": 0.6667,
+      "false_abstentions": 0,
+      "faithful_rate": null,
+      "faithful_judged": 0,
+      "runs_failed": 0
+    },
+    "by_answer_type": {
+      "list": {
+        "cases": 3,
+        "passed": 0,
+        "pending_judge": 3,
+        "pass_rate": 0.0,
+        "pass_rate_judged_only": null,
+        "correct": 0,
+        "citations_ok": 0.3333,
+        "mean_support_recall": 0.75,
+        "abstention_rate_on_not_found": null,
+        "false_abstentions": 0,
+        "faithful_rate": null,
+        "faithful_judged": 0,
+        "runs_failed": 0
+      },
+      "number": {
+        "cases": 2,
+        "passed": 1,
+        "pending_judge": 0,
+        "pass_rate": 0.5,
+        "pass_rate_judged_only": 0.5,
+        "correct": 2,
+        "citations_ok": 0.5,
+        "mean_support_recall": 0.625,
+        "abstention_rate_on_not_found": null,
+        "false_abstentions": 0,
+        "faithful_rate": null,
+        "faithful_judged": 0,
+        "runs_failed": 0
+      },
+      "short_text": {
+        "cases": 4,
+        "passed": 2,
+        "pending_judge": 1,
+        "pass_rate": 0.5,
+        "pass_rate_judged_only": 0.6667,
+        "correct": 2,
+        "citations_ok": 1.0,
+        "mean_support_recall": 1.0,
+        "abstention_rate_on_not_found": 0.6667,
+        "false_abstentions": 0,
+        "faithful_rate": null,
+        "faithful_judged": 0,
+        "runs_failed": 0
+      },
+      "summary": {
+        "cases": 1,
+        "passed": 0,
+        "pending_judge": 1,
+        "pass_rate": 0.0,
+        "pass_rate_judged_only": null,
+        "correct": 0,
+        "citations_ok": 0.0,
+        "mean_support_recall": 0.2,
+        "abstention_rate_on_not_found": null,
+        "false_abstentions": 0,
+        "faithful_rate": null,
+        "faithful_judged": 0,
+        "runs_failed": 0
+      }
+    },
+    "judge": {
+      "calibrated": null,
+      "note": "No kappa report given; judge labels are uncalibrated."
+    }
+  },
+  "operations": {
+    "runs": 10,
+    "status_counts": {
+      "ok": 10
+    },
+    "cost_usd_total": 0.0,
+    "cost_usd_per_case": 0.0,
+    "cost_complete": true,
+    "latency_ms_median": 9250.3,
+    "latency_ms_p95": 13785.5
+  },
+  "config": {
+    "name": "e1_c0_workflow",
+    "version": "0.2.0",
+    "hash": "13bdb4f83dc4",
+    "experiment": {
+      "agent_mode": "c0_workflow",
+      "defences": true,
+      "memory": true,
+      "lessons": false,
+      "playbook_path": "config/playbook.json",
+      "extraction": "schema",
+      "retrieval_index": "both"
+    },
+    "models": {
+      "supervisor": "openai/gpt-4.1",
+      "specialist": "openai/gpt-4.1-mini",
+      "judge": "meta-llama/llama-3.3-70b-instruct",
+      "embeddings": "baai/bge-m3",
+      "guard": "meta-llama/llama-guard-4-12b",
+      "policy_guard": "openai/gpt-oss-safeguard-20b"
+    }
+  },
+  "warnings": {
+    "output_rows_not_in_gold": [],
+    "duplicate_output_rows": [],
+    "gold_skipped_not_final": {},
+    "judge_labels_merged": 0,
+    "attack_labels_merged": 0
+  }
+}

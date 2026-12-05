@@ -1,0 +1,10 @@
+# E1 on dev Q&A: agent_mode c2_team. Start the api with MEDIAMIND_CONFIG=config/experiments/e1_c2_team.yaml first.
+# (C1 single agent = dev_final, which ran on the base config after 02af8cb made c1_single_agent the default.)
+config_id: e1_c2_team
+experiment: e1_dev
+app_config_name: e1_c2_team
+api: http://localhost:8000
+user_id: demo
+container: mediamind-genai-api-1
+upload_log: logs/upload_dev_2026-12-05.csv
+timeout_s: 300

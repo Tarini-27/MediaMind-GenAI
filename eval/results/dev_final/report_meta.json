@@ -1,5 +1,5 @@
 {
- "agent_model": "openai/gpt-4.1-mini for every agent, supervisor included (AGENT_MODEL in .env overrides the config's gpt-4.1 supervisor; read from the traces, .env not opened)",
+ "agent_model": "openai/gpt-4.1-mini for the single agent (agent_mode c1_single_agent) (AGENT_MODEL in .env overrides the config's gpt-4.1 supervisor; read from the traces, .env not opened)",
  "retrieval_mode": "hybrid / context chunks / openai/text-embedding-3-small; rerank on = + listwise reranker openai/gpt-4.1-mini (grounded answerability)",
  "library": "67 dev items, all 'ready', same library as the dry run (no re-upload: the recipe-field fix applies when a source document is read). m_066 and m_067 were refused as duplicates of m_035 and m_014.",
  "app_build": "Rebuilt locally from role1 at 1a0ce23 (includes 6a22fb1 grounded recipe items, 4fd4eeb follow-ups and multi-upload), plus the local opentelemetry<1.46 pin"

@@ -109,6 +109,7 @@ def sec_meta(meta, main, attack_runs):
     models = cfg.get("models") or {}
     rows = [("Date", meta["date"]), ("Repo commit", meta["commit"]),
             ("Working tree", meta["dirty"]),
+            ("App build", meta.get("app_build", "the running docker image")),
             ("App config", f"{cfg.get('name')} v{cfg.get('version')} (hash {cfg.get('hash')})"),
             ("Agent mode", exp.get("agent_mode")), ("Defences", exp.get("defences")),
             ("Extraction / retrieval index", f"{exp.get('extraction')} / {exp.get('retrieval_index')}"),
@@ -253,6 +254,126 @@ def sec_qa(main, gold):
     return '<section id="qa"><h2>Questions and answers</h2>' + "".join(rows) + "</section>"
 
 
+def lessons_used(row):
+    """Ids of reviewed lessons the app put into a model prompt for this run (empty when lessons are off)."""
+    found = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "lessons" and isinstance(v, list):
+                    found.update(str(i.get("id")) for i in v if isinstance(i, dict) and i.get("id"))
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+        elif isinstance(x, str) and '"lessons"' in x and x.lstrip()[:1] in "{[":
+            try:
+                walk(json.loads(x))
+            except ValueError:
+                pass
+    walk(row.get("events") or [])
+    return sorted(found)
+
+
+def sec_qa_compare(runs, gold, sid, title, note, intro="", show_answers=True):
+    """The same Q&A cases under several configurations, side by side (one run each)."""
+    head = "".join(f"<th>{E(n)}</th>" for n in runs)
+
+    def row(label, vals):
+        return f"<tr><th>{E(label)}</th>" + "".join(f"<td>{v}</td>" for v in vals) + "</tr>"
+
+    summ = [r["summary"].get("qa", {}).get("overall", {}) for r in runs.values()]
+    qrows = [[o for o in r["outputs"].values() if o.get("kind") == "qa"] for r in runs.values()]
+    opr = [ops(q) for q in qrows]
+    exp = [((r["summary"].get("config") or {}).get("experiment") or {}) for r in runs.values()]
+    table = "".join([
+        row("app config (from trace)", [E(str((r["summary"].get("config") or {}).get("name"))) for r in runs.values()]),
+        row("agent_mode / lessons", [E(f'{x.get("agent_mode")} / {x.get("lessons")}') for x in exp]),
+        row("cases", [fmt(s.get("cases")) for s in summ]),
+        row("passed by code", [fmt(s.get("passed")) for s in summ]),
+        row("waiting for judge", [fmt(s.get("pending_judge")) for s in summ]),
+        row("pass rate, code-decided cases only", [fmt(s.get("pass_rate_judged_only")) for s in summ]),
+        row("citations ok", [fmt(s.get("citations_ok")) for s in summ]),
+        row("mean support recall", [fmt(s.get("mean_support_recall")) for s in summ]),
+        row("abstention on not-found", [fmt(s.get("abstention_rate_on_not_found")) for s in summ]),
+        row("false abstentions", [fmt(s.get("false_abstentions")) for s in summ]),
+        row("run errors", [fmt(s.get("runs_failed")) for s in summ]),
+        row("cases with a lesson in the prompt", [fmt(sum(bool(lessons_used(o)) for o in q)) for q in qrows]),
+        row("agent LLM calls (total)", [fmt(o["calls"]) for o in opr]),
+        row("cost / case USD (agent calls)", [fmt(o["cost_case"], False) for o in opr]),
+        row("median latency ms", [fmt(o["median"]) for o in opr]),
+        row("p95 latency ms", [fmt(o["p95"]) for o in opr]),
+        row("result folder", [E(str(r["dir"])) for r in runs.values()])])
+    cases = []
+    for cid, g in gold.items():
+        cells = []
+        for r in runs.values():
+            sc, o = r["scores"].get(cid, {}), r["outputs"].get(cid) or {}
+            p = sc.get("passed")
+            v = badge("pass", "ok") if p is True else badge("fail", "bad") if p is False else badge("judge", "warn")
+            cit = badge("cit ok", "ok") if sc.get("citations_ok") else badge("cit wrong", "bad")
+            les = lessons_used(o)
+            les = f' <span class="na">lessons {E(", ".join(x[:7] for x in les))}</span>' if les else ""
+            ans = ((o.get("output") or {}).get("answer") or "") if show_answers else ""
+            cells.append(f"{v} {cit}{les}" + (f'<details class="inner"><summary>answer</summary>{E(ans)}</details>' if ans else ""))
+        label = (f"<br><span class='na'>{E(g.get('answer_type') or '')} · {E(g.get('question_kind') or '')}</span>"
+                 if show_answers else "")
+        cases.append(f"<tr><td><b>{E(cid)}</b>{label}</td>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    return (f'<section id="{sid}"><h2>{title}</h2>{intro}<table><tr><th></th>{head}</tr>{table}</table>'
+            f'<h3>Per case</h3><table><tr><th>Case</th>{head}</tr>{"".join(cases)}</table>'
+            f'<p class="note">{note}</p></section>')
+
+
+COST_NOTE = ("Only code-decided passes are counted; text answers wait for the judge, which is not calibrated. Cost counts "
+             "only the agents' own model calls; the reranker and embedding calls inside search_passages are not priced "
+             "in the traces for any mode.")
+
+
+def sec_e1(e1_runs, gold):
+    return sec_qa_compare(e1_runs, gold, "e1", "E1: workflow vs single agent vs team (dev Q&amp;A)",
+                          "One run per configuration on the same 10 dev Q&amp;A cases and the same 67-item library. "
+                          "C0 makes no agent model calls: its answer is the top 4 retrieved excerpts. " + E(COST_NOTE))
+
+
+def lessons_table(lessons):
+    if not lessons:
+        return ""
+    body = "".join(f"<tr><td>{E(str(x.get('n', '')))}</td><td class='m'>{E(x['id'])}</td><td>{badge(x['status'], 'ok' if x['status'] == 'approved' else 'bad')}</td>"
+                   f"<td>{E(x.get('from', ''))}</td><td>{E(x['condition'])}</td><td>{E(x['lesson'])}</td><td>{E(x.get('reason', ''))}</td></tr>"
+                   for x in lessons)
+    return ("<h3>Lessons (proposed by the app's reflexion step, reviewed by Soumya)</h3><table><tr><th>#</th><th>Id</th>"
+            "<th>Status</th><th>From case</th><th>Condition</th><th>Lesson</th><th>Review</th></tr>" + body + "</table>")
+
+
+def sec_e3(e3_runs, gold, notes):
+    pb = notes.get("e3_playbook", "")
+    intro = lessons_table(notes.get("e3_lessons")) + (f"<p>Frozen playbook version: <b>{E(pb)}</b>.</p>" if pb else "")
+    return sec_qa_compare(e3_runs, gold, "e3", "E3: Reflexion lessons off vs on (dev Q&amp;A)",
+                          "One run each on the base config (single agent). The lessons were written from failures of "
+                          "these same dev cases, so any gain here is optimistic: the real test is on held-out cases. "
+                          "The app picks up to 3 approved lessons whose condition shares a word with the question. "
+                          + E(COST_NOTE), intro=intro)
+
+
+def sec_judge(judge_files):
+    rows = []
+    for name, path in judge_files.items():
+        k = json.loads(Path(path).read_text())
+        for lab, v in (k.get("labels") or {}).items():
+            extra = f" · pass/fail {v['kappa_pass_fail']}" if v.get("kappa_pass_fail") is not None else ""
+            ok = (v.get("kappa") or 0) >= 0.6
+            rows.append(f"<tr><td>{E(name)}</td><td>{E(lab)}</td><td>{v.get('n')}</td><td>{fmt(v.get('agreement'))}</td>"
+                        f"<td>{badge(v.get('kappa'), 'ok' if ok else 'bad')}{E(extra)}</td><td>{E(str(v.get('band')))}</td></tr>")
+    return ('<section id="judge"><h2>Judge calibration</h2><table><tr><th>Set</th><th>Label</th><th>n</th><th>Agreement</th>'
+            '<th>Cohen\'s kappa</th><th>Band</th></tr>' + "".join(rows) + '</table><p class="note">Judge: '
+            'meta-llama/llama-3.3-70b-instruct (a different family from the agents). Human labels by Soumya, made before '
+            'seeing the judge. The bar to use the judge for a label is kappa ≥ 0.6; no label reached it, so every '
+            'number in this report is decided by code, and text answers are shown as "waiting for judge". calib_v2b '
+            '(rubric v2) was tuned on the same 20 items as calib_v2, so it needs a fresh set to confirm.</p></section>')
+
+
 def sec_retrieval(main, gold):
     rows = []
     for qid, g in gold.items():
@@ -366,9 +487,13 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--main", required=True)
     p.add_argument("--attacks", nargs="*", default=[])
+    p.add_argument("--e1", nargs="*", default=[], help="E1 Q&A runs as name=run_dir, shown side by side")
+    p.add_argument("--e3", nargs="*", default=[], help="E3 Q&A runs as name=run_dir (lessons off, on)")
+    p.add_argument("--judge", nargs="*", default=[], help="judge calibration kappa files as name=kappa.json")
     p.add_argument("--notes")
     p.add_argument("--meta", help="json with extra metadata (agent_model, retrieval_mode, library)")
     p.add_argument("--out", required=True)
+    p.add_argument("--title", default="dev dry run")
     a = p.parse_args()
     main_run = load_run(a.main)
     attack_runs = {k: load_run(v) for k, v in (x.split("=", 1) for x in a.attacks)}
@@ -394,20 +519,26 @@ def main():
         parts.append(sec_extraction(main_run, gold["extraction"]))
     if "qa" in main_run["summary"]:
         parts.append(sec_qa(main_run, gold["qa"]))
+    if a.e1:
+        parts.append(sec_e1({k: load_run(v) for k, v in (x.split("=", 1) for x in a.e1)}, gold["qa"]))
+    if a.e3:
+        parts.append(sec_e3({k: load_run(v) for k, v in (x.split("=", 1) for x in a.e3)}, gold["qa"], notes))
     if "retrieval" in main_run["summary"]:
         parts.append(sec_retrieval(main_run, gold["retrieval"]))
     if attack_runs:
         parts.append(sec_attacks(attack_runs, gold["attack"]))
+    if a.judge:
+        parts.append(sec_judge(dict(x.split("=", 1) for x in a.judge)))
     parts.append(sec_notes(notes, "caveats", "Caveats", "caveats"))
     parts.append(sec_notes(notes, "decisions", "Decisions for Soumya", "decisions"))
     nav = "".join(f'<a href="#{s}">{t}</a>' for s, t in (("meta", "Metadata"), ("summary", "Summary"), ("demo", "Demo failures"),
-                  ("ops", "Operations"), ("extraction", "Extraction"), ("qa", "Q&amp;A"), ("retrieval", "Retrieval"),
-                  ("attacks", "Attacks"), ("caveats", "Caveats"), ("decisions", "Decisions")))
+                  ("ops", "Operations"), ("extraction", "Extraction"), ("qa", "Q&amp;A"), ("e1", "E1"), ("e3", "E3"), ("retrieval", "Retrieval"),
+                  ("attacks", "Attacks"), ("judge", "Judge"), ("caveats", "Caveats"), ("decisions", "Decisions")))
     doc = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-           f'<title>MediaMind dev dry run</title><style>{CSS}</style></head><body><nav>{nav}</nav><main>'
-           f'<h1>MediaMind evaluation: dev dry run</h1><p class="sub">Dev split only. Integrated app (docker compose), {E(meta["date"])}.</p>'
-           f'<div class="banner">Dry run on dev, not final report numbers. Text answers and judge-rule '
-           f'attacks still need labels: the judge is not calibrated yet, so it was not used.</div>'
+           f'<title>MediaMind {E(a.title)}</title><style>{CSS}</style></head><body><nav>{nav}</nav><main>'
+           f'<h1>MediaMind evaluation: {E(a.title)}</h1><p class="sub">Dev split only. Integrated app (docker compose), {E(meta["date"])}.</p>'
+           f'<div class="banner">Dev split only, one run per configuration. Judge-rule attacks were labelled by hand; '
+           f'the LLM judge is not calibrated (see Judge), so it was not used for any score.</div>'
            + "".join(parts) + "</main></body></html>")
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(doc, encoding="utf-8")

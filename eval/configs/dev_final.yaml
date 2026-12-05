@@ -1,5 +1,5 @@
-# Final dev run against the rebuilt app (5 Dec, after commits 6a22fb1 and 4fd4eeb). Base config: team agents, defences on, rerank on.
-config_id: team_defences_on
+# Final dev run against the rebuilt app (5 Dec, after commits 6a22fb1 and 4fd4eeb). Base config: SINGLE agent (c1_single_agent, the default since 02af8cb), defences on, rerank on.
+config_id: c1_defences_on
 experiment: dev_final
 app_config_name: base            # the API must run config/mediamind.yaml (checked on the first run)
 api: http://localhost:8000
