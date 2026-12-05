@@ -1,0 +1,9 @@
+# Dev dry run against the running app (docker compose), base config: team agents, defences on, rerank on.
+config_id: team_defences_on
+experiment: dev_dryrun
+app_config_name: base            # the API must run config/mediamind.yaml (checked on the first run)
+api: http://localhost:8000
+user_id: demo
+container: mediamind-genai-api-1 # retrieval runs the library search inside this container
+upload_log: logs/upload_dev_2026-12-05.csv
+timeout_s: 300

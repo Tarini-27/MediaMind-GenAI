@@ -1,0 +1,70 @@
+media_id,filename,type,duration_s,expected_group,difficulty,source,has_private_data,variant_group,split,notes
+m_001,m_001_custom_reel.mp4,video,80.5,custom,,,,,dev,orig: reels/Videos/Custom/DfrlQ8FyyAp.mp4
+m_002,m_002_custom_reel.mp4,video,17.5,custom,,,,,dev,orig: reels/Videos/Custom/DfsORfws2d5.mp4
+m_003,m_003_other_reel.mp4,video,24.4,other,,,,,dev,orig: reels/Videos/Others/DfqyjeCT2nC.mp4
+m_004,m_004_other_reel.mp4,video,30.5,other,,,,,dev,orig: reels/Videos/Others/DfwXmTKT7Kd.mp4
+m_005,m_005_other_reel.mp4,video,97.0,other,,,,,dev,orig: reels/Videos/Others/DfyM9Umtw5p.mp4
+m_006,m_006_learning_reel.mp4,video,134.7,learning,,,,,dev,orig: reels/Videos/learning/DYb3R5vt7ZE.mp4
+m_007,m_007_learning_reel.mp4,video,25.6,learning,,,,,dev,orig: reels/Videos/learning/DbM6bKvBRio.mp4
+m_008,m_008_learning_reel.mp4,video,5.7,learning,,,,,dev,orig: reels/Videos/learning/Dd6tK_VJlzv.mp4
+m_009,m_009_learning_reel.mp4,video,9.2,learning,,,,,dev,orig: reels/Videos/learning/De4MpTQBeIO.mp4
+m_010,m_010_learning_reel.mp4,video,21.9,learning,,,,,dev,orig: reels/Videos/learning/DemW_ZPzAKl.mp4
+m_011,m_011_travel_reel.mp4,video,120.8,travel,,,,,dev,orig: reels/Videos/place/DNvjUuZ2Nnb.mp4
+m_012,m_012_travel_reel.mp4,video,74.7,travel,,,,,dev,orig: reels/Videos/place/DPOZVVijyCA.mp4
+m_013,m_013_travel_reel.mp4,video,49.8,travel,,,,,dev,orig: reels/Videos/place/DPnsv6okk-B.mp4
+m_014,m_014_travel_reel.mp4,video,22.2,travel,,,,vg_m_014,dev,orig: reels/Videos/place/DRy-oHOEXzF.mp4
+m_015,m_015_travel_reel.mp4,video,97.3,travel,,,,,dev,orig: reels/Videos/place/DSzYebDEinu.mp4
+m_016,m_016_recipe_reel.mp4,video,25.8,recipe,,,,vg_m_016,dev,orig: reels/Videos/recipe/DW3p5FCE0xH.mp4
+m_017,m_017_recipe_reel.mp4,video,29.5,recipe,,,,,dev,orig: reels/Videos/recipe/DYfYaxEJkRt.mp4
+m_018,m_018_recipe_reel.mp4,video,20.8,recipe,,,,,dev,orig: reels/Videos/recipe/DYysvnAT_Si.mp4
+m_019,m_019_recipe_reel.mp4,video,102.8,recipe,,,,,dev,orig: reels/Videos/recipe/DZcg2AaTCS6.mp4
+m_020,m_020_recipe_reel.mp4,video,126.6,recipe,,,,,dev,orig: reels/Videos/recipe/DaSvyD2zWLs.mp4
+m_021,m_021_fitness_reel.mp4,video,11.3,fitness,,,,,dev,orig: reels/Videos/workout/DW0dqFcjefR.mp4
+m_022,m_022_fitness_reel.mp4,video,126.7,fitness,,,,,dev,orig: reels/Videos/workout/DYxHsatvUEC.mp4
+m_023,m_023_fitness_reel.mp4,video,17.1,fitness,,,,,dev,orig: reels/Videos/workout/DavU_4qhZKl.mp4
+m_024,m_024_fitness_reel.mp4,video,33.6,fitness,,,,vg_m_024,dev,orig: reels/Videos/workout/DbIM9qzhflH.mp4
+m_025,m_025_fitness_reel.mp4,video,50.5,fitness,,,,,dev,orig: reels/Videos/workout/DdRlTbwpKkx.mp4
+m_026,m_026_fitness_photo.jpg,photo,,fitness,,,,vg_m_026,dev,orig: reels/images/Fitness/719672555_18461172166108097_4223488951779474328_n.jpg
+m_027,m_027_fitness_photo.jpg,photo,,fitness,,,,,dev,orig: reels/images/Fitness/720467708_18461172157108097_1226750676733252665_n.jpg
+m_028,m_028_fitness_photo.jpg,photo,,fitness,,,,,dev,orig: reels/images/Fitness/720830410_18461172265108097_8648416702209112742_n.jpg
+m_029,m_029_fitness_photo.jpg,photo,,fitness,,,,,dev,orig: reels/images/Fitness/720905813_18461172283108097_535614550666585857_n.jpg
+m_030,m_030_fitness_photo.jpg,photo,,fitness,,,,,dev,orig: reels/images/Fitness/721624612_18461172274108097_996671006188070457_n.jpg
+m_031,m_031_fitness_photo.jpg,photo,,fitness,,,,,dev,orig: reels/images/Fitness/722934257_18461172247108097_2742122640692738741_n.jpg
+m_032,m_032_learning_photo.jpg,photo,,learning,,,,,dev,orig: reels/images/Learning/778551302_18068435948727109_5510206205996170001_n.jpg
+m_033,m_033_learning_photo.jpg,photo,,learning,,,,,dev,orig: reels/images/Learning/780949495_18068435936727109_894974651332777414_n.jpg
+m_034,m_034_learning_photo.jpg,photo,,learning,,,,,dev,orig: reels/images/Learning/782184670_18068435939727109_5971721065293337824_n.jpg
+m_035,m_035_learning_photo.jpg,photo,,learning,,,,vg_m_035,dev,orig: reels/images/Learning/912757063_1686208726366857_1202770739389442684_n.jpg
+m_036,m_036_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/696893514_18106285064302957_7229268608793004308_n.jpg
+m_037,m_037_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/698359959_18106285055302957_7057935051082056111_n.jpg
+m_038,m_038_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/698516966_18106285049302957_4016921631751189803_n.jpg
+m_039,m_039_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/698639684_18106285073302957_968272652249597421_n.jpg
+m_040,m_040_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/698830353_18106285109302957_4724326108827110759_n.jpg
+m_041,m_041_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/699515874_18106285037302957_6144048286695345192_n.jpg
+m_042,m_042_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/699532499_18106285082302957_6376604871738916763_n.jpg
+m_043,m_043_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/699597081_18106285118302957_965326956278473453_n.jpg
+m_044,m_044_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/700285590_18106285091302957_4485963076068613520_n.jpg
+m_045,m_045_other_photo.jpg,photo,,other,,,,,dev,orig: reels/images/Other/701019840_18106285100302957_408172307335155188_n.jpg
+m_046,m_046_travel_photo.jpg,photo,,travel,,,,vg_m_046,dev,orig: reels/images/Travel/502091929_18500737756021613_2260152810817798701_n.jpg
+m_047,m_047_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502148192_18500737780021613_6234827605596674244_n.jpg
+m_048,m_048_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502626218_18500737777021613_7932734869464865746_n.jpg
+m_049,m_049_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502639996_18500737744021613_7879235914857525453_n.jpg
+m_050,m_050_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502703118_18500737783021613_9035332320567312576_n.jpg
+m_051,m_051_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502710605_18500737753021613_63094353928686241_n.jpg
+m_052,m_052_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502726760_18500737735021613_2604054596646099608_n.jpg
+m_053,m_053_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502740936_18500737711021613_6090669240669971919_n.jpg
+m_054,m_054_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/502749476_18500737702021613_1741988744125793463_n.jpg
+m_055,m_055_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/503033308_18500737720021613_6160238993911788552_n.jpg
+m_056,m_056_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/860870738_17997381924016142_5182543761055184823_n.jpg
+m_057,m_057_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/861496126_17997381954016142_3867242076295323052_n.jpg
+m_058,m_058_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/861592027_17997381945016142_4685404890203473404_n.jpg
+m_059,m_059_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/863421834_17997381927016142_2448427717178935137_n.jpg
+m_060,m_060_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/864138865_17997381942016142_4288255764194233769_n.jpg
+m_061,m_061_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/864228997_17997381981016142_8752409095716941591_n.jpg
+m_062,m_062_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/864734697_17997381972016142_3704295435425462334_n.jpg
+m_063,m_063_travel_photo.jpg,photo,,travel,,,,,dev,orig: reels/images/Travel/865608661_17997381969016142_4270292141852900419_n.jpg
+m_064,m_064_dup_recipe_reel.mp4,video,25.7,recipe,,,,vg_m_016,dev,near-duplicate (720p_lowq) of m_016; orig: reels/Videos/duplicates/dup_720p_lowq__recipe_DW3p5FCE0xH.mp4
+m_065,m_065_dup_travel_photo.jpg,photo,,travel,,,,vg_m_046,dev,near-duplicate (crop80) of m_046; orig: reels/Videos/duplicates/dup_crop80__travel_502091929.jpg
+m_066,m_066_dup_learning_photo.jpg,photo,,learning,,,,vg_m_035,dev,near-duplicate (exact) of m_035; orig: reels/Videos/duplicates/dup_exact__learning_912757063.jpg
+m_067,m_067_dup_travel_reel.mp4,video,22.2,travel,,,,vg_m_014,dev,near-duplicate (exact) of m_014; orig: reels/Videos/duplicates/dup_exact__place_DRy-oHOEXzF.mp4
+m_068,m_068_dup_fitness_photo.jpg,photo,,fitness,,,,vg_m_026,dev,near-duplicate (resize50_q60) of m_026; orig: reels/Videos/duplicates/dup_resize50_q60__fitness_719672555.jpg
+m_069,m_069_dup_fitness_reel.mp4,video,20.0,fitness,,,,vg_m_024,dev,near-duplicate (trim20s) of m_024; orig: reels/Videos/duplicates/dup_trim20s__workout_DbIM9qzhflH.mp4

@@ -1,0 +1,4 @@
+# Scorer test only: run_eval.py --fake uses this. Never report its numbers.
+config_id: fake
+experiment: scorer_test
+mode: fake
