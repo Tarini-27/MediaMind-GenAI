@@ -1,6 +1,8 @@
 """Each finished run is exported as an OpenTelemetry trace (to Grafana Tempo). Captured in memory here."""
 import pytest
 
+from mediamind.config import get_config
+
 pytest.importorskip("opentelemetry.sdk")
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -65,6 +67,7 @@ def test_agent_run_has_node_and_tool_spans(spans, monkeypatch):
     pytest.importorskip("langgraph")
     monkeypatch.delenv("MEDIAMIND_RUNNER", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(get_config().experiment, "agent_mode", "team")     # the four-agent path
     run("no-oven paneer wrap")
     s = by_name(spans)
     assert {"agent supervisor", "agent retriever", "agent writer", "agent verifier"} <= set(s)

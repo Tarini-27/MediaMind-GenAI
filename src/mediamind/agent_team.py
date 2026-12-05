@@ -47,7 +47,9 @@ from mediamind.runs import Run, current_run
 
 log = logging.getLogger("mediamind.agents")
 
-TO_LIBRARY = {"recipe": "food", "workout": "fitness", "place": "travel", "learning": "learning", "other": "other"}
+# The app's categories are the library's own names; older app names still map across.
+TO_LIBRARY = {c: c for c in ("food", "fitness", "travel", "learning", "lifestyle", "other")} | {
+    "recipe": "food", "workout": "fitness", "place": "travel"}
 MODES = {"team": "team", "c1_single_agent": "single", "c0_workflow": "fixed"}   # E1: same graph, three modes
 _LINK_LOCK = threading.Lock()
 

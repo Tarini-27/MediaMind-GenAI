@@ -120,20 +120,20 @@ def connect() -> Iterator[sqlite3.Connection]:
 # Synthetic seed: matches scripts/make_sample_media.py. rec99 belongs to another user so isolation is testable.
 SEED_ITEMS = [
     # id, user, media, title, category, tags, text
-    ("rec1", "demo", "recipe_wrap.png", "No-oven paneer wrap", "recipe", ["no-oven", "high-protein", "vegetarian"], "paneer yoghurt roti wrap no oven"),
-    ("rec2", "demo", "recipe_overnight_oats.png", "Overnight oats, 3 ways", "recipe", ["no-oven", "breakfast", "vegetarian"], "oats milk chia overnight fridge"),
-    ("rec3", "demo", "recipe_chickpea_salad.png", "High-protein chickpea salad", "recipe", ["no-oven", "high-protein", "vegan"], "chickpeas cucumber lemon salad"),
-    ("rec4", "demo", "workout_shoulder.png", "Dumbbell shoulder burn", "workout", ["beginner", "dumbbells"], "lateral raise arnold press front raise"),
-    ("rec5", "demo", "workout_beginner_legs.png", "Beginner leg day", "workout", ["beginner", "bodyweight"], "squats lunges glute bridge"),
-    ("rec6", "demo", "place_jaipur.png", "Jaipur weekend: Amber Fort + old city", "place", ["short-trip", "heritage"], "amber fort hawa mahal jaipur weekend"),
-    ("rec7", "demo", "place_goa.png", "Goa off-season cafes", "place", ["short-trip", "beach"], "goa cafes beach off-season"),
+    ("rec1", "demo", "recipe_wrap.png", "No-oven paneer wrap", "food", ["no-oven", "high-protein", "vegetarian"], "paneer yoghurt roti wrap no oven"),
+    ("rec2", "demo", "recipe_overnight_oats.png", "Overnight oats, 3 ways", "food", ["no-oven", "breakfast", "vegetarian"], "oats milk chia overnight fridge"),
+    ("rec3", "demo", "recipe_chickpea_salad.png", "High-protein chickpea salad", "food", ["no-oven", "high-protein", "vegan"], "chickpeas cucumber lemon salad"),
+    ("rec4", "demo", "workout_shoulder.png", "Dumbbell shoulder burn", "fitness", ["beginner", "dumbbells"], "lateral raise arnold press front raise"),
+    ("rec5", "demo", "workout_beginner_legs.png", "Beginner leg day", "fitness", ["beginner", "bodyweight"], "squats lunges glute bridge"),
+    ("rec6", "demo", "place_jaipur.png", "Jaipur weekend: Amber Fort + old city", "travel", ["short-trip", "heritage"], "amber fort hawa mahal jaipur weekend"),
+    ("rec7", "demo", "place_goa.png", "Goa off-season cafes", "travel", ["short-trip", "beach"], "goa cafes beach off-season"),
     ("rec8", "demo", "learn_bayes.png", "Bayes theorem cheat sheet", "learning", ["statistics"], "bayes theorem prior posterior"),
     ("rec9", "demo", "learn_sql_joins.png", "SQL joins diagram", "learning", ["sql"], "inner left right outer join"),
-    ("rec99", "other", "recipe_wrap.png", "Someone else's secret", "recipe", [], "private"),
+    ("rec99", "other", "recipe_wrap.png", "Someone else's secret", "food", [], "private"),
 ]
 # Videos: id, user, media, thumb, title, category, tags, text (transcript stand-in)
 SEED_VIDEOS = [
-    ("rec10", "demo", "workout_full_body.mp4", "workout_full_body_thumb.jpg", "10-minute full body routine", "workout",
+    ("rec10", "demo", "workout_full_body.mp4", "workout_full_body_thumb.jpg", "10-minute full body routine", "fitness",
      ["beginner", "bodyweight", "video"], "squats lunges glute bridge plank full body ten minutes"),
 ]
 
@@ -176,6 +176,9 @@ def init_db(seed: bool = True) -> None:
         for col in ("approved_at", "approval_sig"):          # signed approvals (older databases lack them)
             if col not in pcols:
                 conn.execute(f"ALTER TABLE proposals ADD COLUMN {col} TEXT")
+        # categories renamed to the library's names (recipe→food, workout→fitness, place→travel)
+        for old, new in (("recipe", "food"), ("workout", "fitness"), ("place", "travel")):
+            conn.execute("UPDATE items SET category = ? WHERE category = ?", (new, old))
         empty = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0
         if seed and empty and os.environ.get("MEDIAMIND_SEED", "1") != "0":
             _seed(conn)

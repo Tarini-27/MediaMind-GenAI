@@ -6,10 +6,11 @@ import { AskResult, Category, ChatSummary, Collection, Item, ItemChanges, Propos
 
 export const CATEGORIES: { id: Category; label: string }[] = [
   { id: 'all', label: 'All items' },
-  { id: 'recipe', label: 'Recipes' },
-  { id: 'workout', label: 'Workouts' },
-  { id: 'place', label: 'Places' },
+  { id: 'food', label: 'Food' },
+  { id: 'fitness', label: 'Fitness' },
+  { id: 'travel', label: 'Travel' },
   { id: 'learning', label: 'Learning' },
+  { id: 'lifestyle', label: 'Lifestyle' },
   { id: 'other', label: 'Other' },
 ];
 

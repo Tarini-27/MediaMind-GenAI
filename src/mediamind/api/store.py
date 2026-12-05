@@ -39,7 +39,7 @@ def list_items(user_id: str, category: str | None = None) -> list[dict]:
     args: list[Any] = [user_id]
     if category not in (None, "all"):
         sql += " AND category = ?"
-        args.append(category)
+        args.append(normalize_category(category))
     with connect() as c:
         rows = c.execute(sql + " ORDER BY rowid", args).fetchall()
     return [_row(r) for r in rows]
@@ -66,7 +66,7 @@ def save_item(payload: dict) -> dict:
         c.execute(
             "INSERT INTO items (id, user_id, media, kind, thumb, category, title, tags, text, fields, confidence, created_at, "
             "sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (rid, payload["user_id"], payload["media"], payload.get("kind", "image"), payload.get("thumb"), payload["category"],
+            (rid, payload["user_id"], payload["media"], payload.get("kind", "image"), payload.get("thumb"), normalize_category(payload["category"]),
              payload["title"], json.dumps(payload.get("tags", [])), payload.get("text", ""),
              json.dumps(payload.get("fields", {})), payload.get("confidence"), ts, payload.get("sha256")),
         )
@@ -100,7 +100,16 @@ def backfill_file_hashes(media_dir) -> int:
     return n
 
 
-CATEGORIES = ("recipe", "workout", "place", "learning", "other")
+# Same names as the library's category schemas (food, fitness, travel, learning, lifestyle, other).
+CATEGORIES = ("food", "fitness", "travel", "learning", "lifestyle", "other")
+# Older names (before the library renamed its categories) are still accepted and converted.
+LEGACY_CATEGORIES = {"recipe": "food", "recipes": "food", "workout": "fitness", "workouts": "fitness",
+                     "place": "travel", "places": "travel"}
+
+
+def normalize_category(category: str | None) -> str:
+    c = (category or "").strip().lower()
+    return LEGACY_CATEGORIES.get(c, c)
 
 
 def count_items(user_id: str) -> dict[str, int]:
@@ -119,7 +128,7 @@ def update_item(payload: dict) -> dict:
     with connect() as c:
         cur = c.execute("UPDATE items SET title = ?, category = ?, tags = ?, text = ? "
                         "WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
-                        (payload["title"], payload["category"], json.dumps(payload.get("tags", [])),
+                        (payload["title"], normalize_category(payload["category"]), json.dumps(payload.get("tags", [])),
                          payload.get("text", ""), payload["item_id"], payload["user_id"]))
     if cur.rowcount != 1:
         raise LookupError("item is gone; nothing changed")
