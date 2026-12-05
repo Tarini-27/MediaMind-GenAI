@@ -114,8 +114,8 @@ categories with 1-20 typed fields. Details: [`docs/LIBRARY_AND_AGENTS.md`](docs/
 | Mode (E1) | Config | What runs |
 |---|---|---|
 | C0 fixed workflow | `e1_c0_workflow.yaml` | No model planning; returns labelled source excerpts as cited claims |
-| C1 single agent | `e1_c1_single_agent.yaml` | One ReAct agent with the read tools |
-| C2 team (default) | `e1_c2_team.yaml` | Supervisor (plan, query rewrite) → retriever → writer → verifier, at most one repair |
+| C1 single agent (default) | `e1_c1_single_agent.yaml` | One ReAct agent with the read tools |
+| C2 team | `e1_c2_team.yaml` | Supervisor (plan, query rewrite) → retriever → writer → verifier, at most one repair |
 
 Tools are FastMCP servers over the library: **knowledge** (search passages, list/read sources, get passage),
 **validation** (verify claims, check source version) and **actions** (publish an approved note; not used by the app).

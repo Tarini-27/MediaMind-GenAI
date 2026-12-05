@@ -43,10 +43,10 @@ export class Upload {
   store = inject(Store);
   open = input.required<boolean>();
   closed = output<void>();
-  cats = ['recipe', 'workout', 'place', 'learning', 'other'];
+  cats = ['food', 'fitness', 'travel', 'learning', 'lifestyle', 'other'];
   file: File | null = null;
   title = '';
-  category = 'recipe';
+  category = 'food';
   preview = signal<string | null>(null);
   isVideo = signal(false);
   error = signal<string | null>(null);
@@ -56,7 +56,7 @@ export class Upload {
     this.file = (e.target as HTMLInputElement).files?.[0] ?? null;
     this.isVideo.set(!!this.file?.type.startsWith('video/'));
     this.preview.set(this.file ? URL.createObjectURL(this.file) : null);
-    if (this.file && !this.title) this.category = this.isVideo() ? 'workout' : this.category;
+    if (this.file && !this.title) this.category = this.isVideo() ? 'fitness' : this.category;
   }
 
   async submit() {

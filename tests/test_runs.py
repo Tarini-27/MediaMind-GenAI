@@ -60,19 +60,21 @@ def test_run_trace_is_owner_only():
 def test_timeout_is_recorded(monkeypatch):
     monkeypatch.delenv("MEDIAMIND_RUNNER", raising=False)       # use the registry, not the test-wide stub pin
     monkeypatch.setattr(get_config().budgets, "max_seconds_per_run", 0.2)
-    monkeypatch.setitem(runners.RUNNERS, "team", lambda run, req: time.sleep(1) or {"answer": "late"})
+    mode = get_config().experiment.agent_mode
+    monkeypatch.setitem(runners.RUNNERS, mode, lambda run, req: time.sleep(1) or {"answer": "late"})
     r = client.post("/runs", json={**U, "question": "slow"}).json()
-    assert r["status"] == "timeout" and r["runner"] == "team"
+    assert r["status"] == "timeout" and r["runner"] == mode
     time.sleep(1.1)                                   # the worker finishing late must not overwrite it
     assert trace_file(r["run_id"])["status"] == "timeout"
 
 
 def test_registered_runner_replaces_stub(monkeypatch):
     monkeypatch.delenv("MEDIAMIND_RUNNER", raising=False)
-    monkeypatch.setitem(runners.RUNNERS, "team",
+    mode = get_config().experiment.agent_mode
+    monkeypatch.setitem(runners.RUNNERS, mode,
                         lambda run, req: {"answer": "from graph", "citations": [], "records": [], "blocked": None})
     r = client.post("/runs", json={**U, "question": "x"}).json()
-    assert r["runner"] == "team" and r["output"]["answer"] == "from graph"
+    assert r["runner"] == mode and r["output"]["answer"] == "from graph"
 
 
 # ---------------------------------------------------------------- tool and LLM calls in the trace

@@ -300,6 +300,8 @@ def _clean_update(fields: dict[str, Any]) -> dict[str, Any]:
         out["title"] = " ".join(str(out["title"]).split())[:120]
         if not out["title"]:
             raise HTTPException(400, "title is empty")
+    if "category" in out:
+        out["category"] = store.normalize_category(out["category"])
     if "category" in out and out["category"] not in store.CATEGORIES:
         raise HTTPException(400, f"category must be one of {', '.join(store.CATEGORIES)}")
     if "tags" in out:
@@ -538,8 +540,10 @@ def propose_upload(body: ProposeIn, request: Request):
         "user_id": uid, "media": stored, "kind": "video" if is_video else "image",
         "thumb": f"{Path(stored).stem}_thumb.jpg" if is_video else None,
         "original_name": Path(body.filename).name[:120], "content_type": body.content_type,
-        "title": body.title, "category": body.category,
+        "title": body.title, "category": store.normalize_category(body.category),
     }
+    if payload["category"] not in store.CATEGORIES:
+        raise HTTPException(400, f"category must be one of {', '.join(store.CATEGORIES)}")
     p = gate.propose(uid, "library.save", payload)
     return {"proposal_id": p.id, "hash": p.payload_hash, "payload": p.payload, "status": p.status}
 

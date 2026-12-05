@@ -23,7 +23,7 @@ llm:
 # Experiment switches (E1-E4 are just different values of these). Experiment files in
 # config/experiments/ override only these lines; nobody edits code to run an experiment.
 experiment:
-  agent_mode: "team"        # c0_workflow | c1_single_agent | team   (E1)
+  agent_mode: "c1_single_agent"        # c0_workflow | c1_single_agent | team   (E1)
   defences: true            # false = guardrails off                  (E2)
   memory: true              # memory on/off comparison
   lessons: false            # Reflexion playbook on/off               (E3)

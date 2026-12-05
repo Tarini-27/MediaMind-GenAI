@@ -148,7 +148,7 @@ export class Detail {
   editing = signal(false);
   busy = signal(false);
   editError = signal<string | null>(null);
-  cats = ['recipe', 'workout', 'place', 'learning', 'other'];
+  cats = ['food', 'fitness', 'travel', 'learning', 'lifestyle', 'other'];
   form = { title: '', category: 'other', tags: '', text: '' };
 
   constructor() {

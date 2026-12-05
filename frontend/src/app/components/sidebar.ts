@@ -118,7 +118,7 @@ import { CATEGORIES, Store } from '../core/store.service';
 export class Sidebar {
   store = inject(Store);
   cats = CATEGORIES;
-  icons: Record<string, string> = { all: '▦', recipe: '🍳', workout: '🏋', place: '📍', learning: '📘', other: '◇' };
+  icons: Record<string, string> = { all: '▦', food: '🍳', fitness: '🏋', travel: '📍', learning: '📘', lifestyle: '✨', other: '◇' };
   approvals = output<void>();
   showAll = signal(false);
   /** "14:05" today, "3 Dec" before. */

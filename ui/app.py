@@ -8,8 +8,8 @@ import streamlit as st
 
 API = os.environ.get("API_URL", "http://localhost:8000")
 USER = "demo"          # TODO(role 4): real auth; every call already carries user_id
-CATS = {"all": "All", "recipe": "Recipes", "workout": "Workouts", "place": "Places",
-        "learning": "Learning", "other": "Other"}
+CATS = {"all": "All", "food": "Food", "fitness": "Fitness", "travel": "Travel",
+        "learning": "Learning", "lifestyle": "Lifestyle", "other": "Other"}
 
 st.set_page_config(page_title="MediaMind", page_icon="🧠", layout="centered")
 

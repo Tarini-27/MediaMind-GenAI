@@ -1,4 +1,4 @@
-export type Category = 'all' | 'recipe' | 'workout' | 'place' | 'learning' | 'other';
+export type Category = 'all' | 'food' | 'fitness' | 'travel' | 'learning' | 'lifestyle' | 'other';
 
 export interface Item {
   id: string;
