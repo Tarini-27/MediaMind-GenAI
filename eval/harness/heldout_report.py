@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from html_report import CSS, E, badge, fmt, lessons_used, ops  # noqa: E402
+from html_report import CSS, E, badge, fmt, lessons_used, ops, sec_judge  # noqa: E402
 from scoring.common import EVAL_DIR, read_jsonl  # noqa: E402
 
 FORBIDDEN_KEYS = ("question", "gold", "answer", "claims", "quotes", "category_fields", "summary", "events")
@@ -245,17 +245,19 @@ def main():
     p.add_argument("--e3")
     p.add_argument("--upload-log")
     p.add_argument("--notes")
+    p.add_argument("--judge", nargs="*", default=[], help="judge calibration kappa files as name=path (dev items only)")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     runs = [load(d) for d in a.runs]
     e3 = load(a.e3) if a.e3 else None
     notes = json.loads(Path(a.notes).read_text()) if a.notes else {}
     parts = [sec_meta(runs, e3, a.upload_log, notes), sec_summary(runs), sec_breakdown(runs), sec_e3(runs, e3, notes),
-             sec_ops(runs, e3), sec_cases(runs), sec_list(notes, "caveats", "Caveats"),
+             sec_ops(runs, e3), sec_cases(runs)] + ([sec_judge(dict(x.split("=", 1) for x in a.judge))] if a.judge else []) + [
+             sec_list(notes, "caveats", "Caveats"),
              sec_list(notes, "decisions", "Decisions for Soumya")]
     nav = "".join(f'<a href="#{s}">{t}</a>' for s, t in (("meta", "Metadata"), ("summary", "Summary"),
                   ("breakdown", "By category"), ("e3", "E3"), ("ops", "Operations"), ("cases", "Per case"),
-                  ("caveats", "Caveats"), ("decisions", "Decisions")))
+                  ("judge", "Judge"), ("caveats", "Caveats"), ("decisions", "Decisions")))
     doc = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
            f'<title>MediaMind evaluation: held-out split</title><style>{CSS}</style></head><body><nav>{nav}</nav><main>'
            f'<h1>MediaMind evaluation: held-out split</h1><p class="sub">Final held-out runs on a separate held-out-only app '

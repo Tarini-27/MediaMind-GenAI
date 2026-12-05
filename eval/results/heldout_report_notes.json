@@ -1,0 +1,21 @@
+{
+ "e3_playbook": "53024a49a4283bd3",
+ "meta": {
+  "App": "Separate held-out-only app: docker compose project mediamind-heldout, own empty state volume, same local image as the dev app, base config (single agent c1_single_agent, defences on, lessons off). Agent model openai/gpt-4.1-mini (read from the traces).",
+  "Cases scored": "14 extraction cases, 18 Q&A cases (status final). 10 cases excluded, listed in the caveats.",
+  "Harness configs": "eval/configs/heldout_c1.yaml (3 repeats), eval/configs/heldout_e3_lessons_on.yaml (E3)"
+ },
+ "caveats": [
+  "Held-out library: 57 held-out media were uploaded on 6 Dec. 49 were processed and ready. m_085 was refused by the app (video larger than the 100 MB limit). m_070, m_071, m_083, m_084, m_096, m_097 and m_099 failed processing twice with 'OpenRouter network request failed after bounded retries' (most likely the 60 s model timeout on long videos); one retry used the app's own POST /library/retry and recovered 6 other items.",
+  "Excluded cases (Soumya's decision, 6 Dec, made before any held-out run was scored): the cases whose media were refused or not processed. Extraction: ext_heldout_01 (m_070), ext_heldout_02 (m_071), ext_heldout_07 (m_083), ext_heldout_08 (m_085), ext_heldout_14 (m_096), ext_heldout_15 (m_097). Q&A: qa_heldout_10 (m_070, m_071), qa_heldout_14 (m_096), qa_heldout_15 (m_083), qa_heldout_16 (m_097). They are marked status 'excluded' with the reason in the locked case files; the originals are kept as *.before_exclusion_2026-12-06.jsonl.",
+  "A first held-out run started before the exclusion was stopped part-way. Its partial output was set aside unread (results folder aborted_before_exclusion_2026-12-06) and is not used anywhere.",
+  "The 3 repeats ran back to back on the same app. Extraction is read from what the library extracted once at upload, so it is identical across repeats by design. Q&A repeats are fresh agent runs at temperature 0, which is why they barely differ.",
+  "Extraction latency is the processing time logged at upload. For the items recovered by the retry it includes the wait for the retry, which inflates the extraction p95.",
+  "The held-out set has no retrieval queries (Recall@5) and no red-team attacks; those were measured on dev only (see the dev report).",
+  "Scoring is the same code as dev, including the name/title rule decided on 5 Dec. Only code-decided Q&A passes count (numbers, abstention, citations); list, short-text and summary answers stay 'waiting for judge' because the judge is not calibrated (see Judge calibration).",
+  "E3 on held-out: the 3 lessons approved on dev (from dev failures only) were copied unchanged into the held-out app, approved with the reason 'Soumya, 6 Dec, copied from dev playbook' and frozen. Lessons on was run once; compare it with the spread of the 3 lessons-off repeats.",
+  "Held-out media are stored by the held-out app in the app's runtime data folder (data/media, git-ignored), as for any upload. Nothing held-out is in git. This report holds scores and case ids only.",
+  "E3 playbook ids differ between apps (dev fde4d8881306dcfc, held-out 53024a49a4283bd3) because the lesson rows get new ids when copied; the condition and lesson texts are identical."
+ ],
+ "decisions": []
+}
