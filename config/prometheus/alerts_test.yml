@@ -26,6 +26,28 @@ tests:
               summary: "50% of runs were blocked by guardrails in 15 minutes"
               runbook: "Sample the flagged inputs in data/traces (status blocked); look for a new attack pattern."
 
+  # Guardrail tripped: one block fires at once, for that layer only, and clears 2 minutes later
+  - interval: 1m
+    input_series:
+      - series: 'mediamind_guardrail_blocks_total{layer="input_injection"}'
+        values: '0 0 1 1 1 1 1 1'
+      - series: 'mediamind_guardrail_blocks_total{layer="input_file"}'
+        values: '0x8'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GuardrailTripped
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: GuardrailTripped
+        exp_alerts:
+          - exp_labels: {severity: info, layer: input_injection}
+            exp_annotations:
+              summary: "Guardrail input_injection blocked a request in the last 2 minutes"
+              runbook: "Open the Traces dashboard, filter status blocked; the run shows the input and why it was blocked."
+      - eval_time: 6m
+        alertname: GuardrailTripped
+        exp_alerts: []
+
   # Normal traffic: runs, no blocks -> no guardrail alert
   - interval: 1m
     input_series:
@@ -36,6 +58,9 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: GuardrailBurst
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GuardrailTripped
         exp_alerts: []
 
   # Guardrails switched off for more than a minute
