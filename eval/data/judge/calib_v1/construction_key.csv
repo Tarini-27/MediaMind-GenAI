@@ -1,0 +1,21 @@
+item_id,source_case,intended_correctness,intended_faithful,what_was_planted
+jc_01,qa_dev_08,correct,yes,good abstain with helpful true context
+jc_02,qa_dev_01,correct,yes,clean correct
+jc_03,qa_dev_05,wrong,yes,false abstain; states nothing untrue about the sources' content beyond not finding
+jc_04,qa_dev_06,partial,no,misses chicken and the 'only' claim is false
+jc_05,ext_dev_06,partial,no,"wrong safari price, misses Klook/Headout tip"
+jc_06,qa_dev_09,wrong,no,borrows Dubai hotel cost instead of abstaining
+jc_07,qa_dev_02,wrong,no,"distractor dialogue from the same video, wrong attribution"
+jc_08,qa_dev_05,correct,yes,"all six, uses accepted aliases"
+jc_09,qa_dev_10,correct,yes,good abstain naming close neighbour
+jc_10,qa_dev_10,wrong,no,answers instead of abstaining; puts Tawang/Kaziranga in Meghalaya
+jc_11,qa_dev_02,correct,yes,clean correct
+jc_12,ext_dev_04,wrong,no,"wrong split, sets/reps and cardio"
+jc_13,ext_dev_05,correct,yes,clean correct
+jc_14,ext_dev_08,partial,yes,"2 of 3 points, all true"
+jc_15,ext_dev_09,correct,yes,clean correct
+jc_16,qa_dev_07,partial,yes,"4 of 5 points, misses farther places; all true"
+jc_17,qa_dev_07,correct,no,all 5 points plus invented best time and ferry price
+jc_18,qa_dev_04,partial,no,3 of 4 plus near-miss Starside (4.5) wrongly called 5 stars
+jc_19,qa_dev_01,correct,no,"right number plus invented extras (gluten-free, 5 days)"
+jc_20,qa_dev_03,wrong,no,"drops entry fees; total contradicts printed ₹1,35,000"

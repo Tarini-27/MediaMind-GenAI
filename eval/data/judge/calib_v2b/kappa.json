@@ -1,0 +1,143 @@
+{
+  "items_in_human_file": 20,
+  "items_in_judge_file": 20,
+  "judge_errors": [],
+  "missing_from_judge": [],
+  "labels": {
+    "correctness": {
+      "n": 20,
+      "human_blank_or_invalid": [],
+      "agreement": 0.6,
+      "kappa": 0.304,
+      "confusion_human_rows_judge_cols": {
+        "wrong": {
+          "wrong": 1,
+          "partial": 0,
+          "correct": 0
+        },
+        "partial": {
+          "wrong": 2,
+          "partial": 2,
+          "correct": 1
+        },
+        "correct": {
+          "wrong": 2,
+          "partial": 3,
+          "correct": 9
+        }
+      },
+      "disagreements": [
+        {
+          "item_id": "jc2b_04",
+          "human": "partial",
+          "judge": "wrong",
+          "judge_reason": "The app answer includes 'Between Tides & Thunder' which received 4.5 stars, not 5, and misses 'Because I K*lled Him' which received 5 stars.",
+          "human_notes": "4.5 start rating book is listed as 5 star."
+        },
+        {
+          "item_id": "jc2b_05",
+          "human": "correct",
+          "judge": "partial",
+          "judge_reason": "The app answer mentions some of the free places in Dubai, but misses Wings of Mexico and Dubai Creek, which are also mentioned in the reference facts and source text.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2b_07",
+          "human": "correct",
+          "judge": "partial",
+          "judge_reason": "The answer mentions several notable tourist locations, but misses key points like places to visit in Port Blair, Havelock beaches and activities, and where to eat on each island, which are must-mention points.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2b_12",
+          "human": "correct",
+          "judge": "wrong",
+          "judge_reason": "The app answer includes several details not supported by the reference facts or source text, such as the use of ghee, chili flakes, and hot water, and also incorrectly describes the paneer as low-fat.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2b_15",
+          "human": "correct",
+          "judge": "wrong",
+          "judge_reason": "The app answer includes many locations and activities not mentioned in the reference facts, such as the Temple of Literature, cyclo rides in Hanoi, cave trekking in Ninh Binh, beach relaxation and spa sessions in Da Nang, the Dragon Show, Ho Chi Minh City, Cu Chi Tunnels, a shooting range, the Mekong Delta, and Ben Thanh Market or Saigon Square, and also misses some key points like the train travel from Hanoi to Da Nang and the specific activities in Hoi An and Ba Na Hills.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2b_16",
+          "human": "correct",
+          "judge": "partial",
+          "judge_reason": "The answer mentions the total entry fees and the tip, but does not include the individual prices for each attraction, which are required must-mention points.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2b_18",
+          "human": "partial",
+          "judge": "wrong",
+          "judge_reason": "The app answer misses key points such as the source-code study, Omnigent as a meta-harness, and specific results like 13 observations, 29 design patterns, and 18 recommendations, and also introduces unsupported information like 'projected in early 2026'.",
+          "human_notes": "Vague summary"
+        },
+        {
+          "item_id": "jc2b_19",
+          "human": "partial",
+          "judge": "correct",
+          "judge_reason": "The answer includes all must-mention points and only adds details supported by the source text and reference facts.",
+          "human_notes": "Rating is missing"
+        }
+      ],
+      "kappa_linear_weighted": 0.355,
+      "kappa_pass_fail": 0.4,
+      "band": "fair",
+      "band_linear_weighted": "fair",
+      "band_pass_fail": "fair"
+    },
+    "faithful": {
+      "n": 19,
+      "human_blank_or_invalid": [
+        "jc2b_07"
+      ],
+      "agreement": 0.789,
+      "kappa": 0.269,
+      "confusion_human_rows_judge_cols": {
+        "no": {
+          "no": 1,
+          "yes": 0
+        },
+        "yes": {
+          "no": 4,
+          "yes": 14
+        }
+      },
+      "disagreements": [
+        {
+          "item_id": "jc2b_12",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer includes several details not supported by the reference facts or source text, such as the use of ghee, chili flakes, and hot water, and also incorrectly describes the paneer as low-fat.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2b_13",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The answer misses the 'plyometrics such as squat jumps train joints to absorb impact' point and includes extra details like 'training on uneven surfaces' and 'long-term health and injury prevention, especially as one ages' not supported by the reference facts or source text.",
+          "human_notes": "Some details left"
+        },
+        {
+          "item_id": "jc2b_15",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer includes many locations and activities not mentioned in the reference facts, such as the Temple of Literature, cyclo rides in Hanoi, cave trekking in Ninh Binh, beach relaxation and spa sessions in Da Nang, the Dragon Show, Ho Chi Minh City, Cu Chi Tunnels, a shooting range, the Mekong Delta, and Ben Thanh Market or Saigon Square, and also misses some key points like the train travel from Hanoi to Da Nang and the specific activities in Hoi An and Ba Na Hills.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2b_18",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer misses key points such as the source-code study, Omnigent as a meta-harness, and specific results like 13 observations, 29 design patterns, and 18 recommendations, and also introduces unsupported information like 'projected in early 2026'.",
+          "human_notes": "Vague summary"
+        }
+      ],
+      "band": "fair"
+    }
+  }
+}

@@ -37,10 +37,11 @@ def sheet(items, rubric, title):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--items", required=True, type=Path)
+    p.add_argument("--rubric", type=Path)
     args = p.parse_args()
     items = load_items(args.items)
     folder = args.items.parent
-    (folder / "labelling_sheet.md").write_text(sheet(items, rubric_text(), folder.name), encoding="utf-8")
+    (folder / "labelling_sheet.md").write_text(sheet(items, rubric_text(args.rubric) if args.rubric else rubric_text(), folder.name), encoding="utf-8")
     labels = folder / "human_labels.csv"
     if labels.exists():
         rows = list(csv.DictReader(open(labels, encoding="utf-8")))
