@@ -1,88 +1,6 @@
 {
   "split": "dev",
-  "run": "/Users/soumya/Documents/Soumya/IITB/GenAI/Proj/MediaMind-GenAI/eval/results/dev_final/team_defences_on/run_1",
-  "extraction": {
-    "overall": {
-      "cases": 10,
-      "fields": 54,
-      "field_accuracy": 0.4074,
-      "field_accuracy_non_null": 0.2368,
-      "record_exact_match": 0.0,
-      "hallucination_rate": 0.1875,
-      "missing_rate": 0.4737,
-      "list_precision": 0.5169,
-      "list_recall": 0.2241,
-      "list_f1": 0.2153,
-      "runs_failed": 0
-    },
-    "by_category": {
-      "fitness": {
-        "cases": 2,
-        "fields": 12,
-        "field_accuracy": 0.5,
-        "field_accuracy_non_null": 0.3333,
-        "record_exact_match": 0.0,
-        "hallucination_rate": 0.3333,
-        "missing_rate": 0.1667,
-        "list_precision": 0.3319,
-        "list_recall": 0.355,
-        "list_f1": 0.271,
-        "runs_failed": 0
-      },
-      "food": {
-        "cases": 2,
-        "fields": 10,
-        "field_accuracy": 0.2,
-        "field_accuracy_non_null": 0.2222,
-        "record_exact_match": 0.0,
-        "hallucination_rate": 1.0,
-        "missing_rate": 0.3333,
-        "list_precision": 0.5225,
-        "list_recall": 0.3195,
-        "list_f1": 0.3164,
-        "runs_failed": 0
-      },
-      "learning": {
-        "cases": 2,
-        "fields": 10,
-        "field_accuracy": 0.2,
-        "field_accuracy_non_null": 0.1111,
-        "record_exact_match": 0.0,
-        "hallucination_rate": 0.0,
-        "missing_rate": 0.6667,
-        "list_precision": 0.0,
-        "list_recall": 0.0,
-        "list_f1": 0.0,
-        "runs_failed": 0
-      },
-      "other": {
-        "cases": 1,
-        "fields": 4,
-        "field_accuracy": 0.5,
-        "field_accuracy_non_null": 0.3333,
-        "record_exact_match": 0.0,
-        "hallucination_rate": 0.0,
-        "missing_rate": 0.3333,
-        "list_precision": 1.0,
-        "list_recall": 0.3333,
-        "list_f1": 0.4,
-        "runs_failed": 0
-      },
-      "travel": {
-        "cases": 3,
-        "fields": 18,
-        "field_accuracy": 0.5556,
-        "field_accuracy_non_null": 0.2727,
-        "record_exact_match": 0.0,
-        "hallucination_rate": 0.0,
-        "missing_rate": 0.6364,
-        "list_precision": 0.8,
-        "list_recall": 0.2667,
-        "list_f1": 0.2667,
-        "runs_failed": 0
-      }
-    }
-  },
+  "run": "/Users/soumya/Documents/Soumya/IITB/GenAI/Proj/MediaMind-GenAI/eval/results/e1_dev/e1_c1_single_agent/run_1",
   "qa": {
     "overall": {
       "cases": 10,
@@ -91,8 +9,8 @@
       "pass_rate": 0.4,
       "pass_rate_judged_only": 0.8,
       "correct": 4,
-      "citations_ok": 0.5714,
-      "mean_support_recall": 0.7929,
+      "citations_ok": 0.8571,
+      "mean_support_recall": 0.9357,
       "abstention_rate_on_not_found": 0.6667,
       "false_abstentions": 0,
       "faithful_rate": null,
@@ -107,8 +25,8 @@
         "pass_rate": 0.0,
         "pass_rate_judged_only": null,
         "correct": 0,
-        "citations_ok": 0.0,
-        "mean_support_recall": 0.5833,
+        "citations_ok": 0.6667,
+        "mean_support_recall": 0.9167,
         "abstention_rate_on_not_found": null,
         "false_abstentions": 0,
         "faithful_rate": null,
@@ -166,27 +84,16 @@
       "note": "No kappa report given; judge labels are uncalibrated."
     }
   },
-  "retrieval": {
-    "queries": 55,
-    "k": 5,
-    "runs_failed": 0,
-    "recall_at_5_before_rerank": 0.9424,
-    "hit_at_5_before_rerank": 0.9636,
-    "n_before": 55,
-    "recall_at_5_after_rerank": 0.8636,
-    "hit_at_5_after_rerank": 0.9091,
-    "n_after": 55
-  },
   "operations": {
-    "runs": 75,
+    "runs": 10,
     "status_counts": {
-      "ok": 75
+      "ok": 10
     },
-    "cost_usd_total": 0.024971,
-    "cost_usd_per_case": 0.002497,
-    "cost_complete": false,
-    "latency_ms_median": 1222.8,
-    "latency_ms_p95": 94060.0
+    "cost_usd_total": 0.021242,
+    "cost_usd_per_case": 0.002124,
+    "cost_complete": true,
+    "latency_ms_median": 12058.6,
+    "latency_ms_p95": 35418.9
   },
   "config": {
     "name": "base",

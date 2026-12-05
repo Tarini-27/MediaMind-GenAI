@@ -36,11 +36,6 @@
       "f1": 0.0
     },
     {
-      "case_id": "ext_dev_01",
-      "what": "cooking_time: hallucinated",
-      "pred": "two hours in the fridge"
-    },
-    {
       "case_id": "ext_dev_02",
       "what": "dish_name: missing"
     },
@@ -92,12 +87,6 @@
       "case_id": "ext_dev_02",
       "what": "equipment_list: missing",
       "f1": 0.0
-    },
-    {
-      "case_id": "ext_dev_03",
-      "what": "workout_name: wrong",
-      "gold": "lower body workout",
-      "pred": "a simple way to build your own lower body workout"
     },
     {
       "case_id": "ext_dev_03",
@@ -195,12 +184,6 @@
       "case_id": "ext_dev_07",
       "what": "resources_list: missing",
       "f1": 0.0
-    },
-    {
-      "case_id": "ext_dev_08",
-      "what": "topic: wrong",
-      "gold": "harness engineering for coding agents",
-      "pred": "Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents"
     },
     {
       "case_id": "ext_dev_08",

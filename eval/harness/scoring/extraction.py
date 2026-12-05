@@ -9,12 +9,17 @@
 """
 import re
 
-from .common import contains_phrase, is_empty, norm, numbers, ratio, time_units, token_f1
+from .common import contains_phrase, is_empty, norm, numbers, ratio, time_units, token_f1, tokens
 
 LIST_PASS_F1 = 0.8        # a list field is "correct" at or above this F1
 ITEM_FUZZY_F1 = 0.6       # two list items match when token F1 reaches this (long items such as steps)
 SCALAR_FUZZY_F1 = 0.8     # a scalar matches when token F1 reaches this
 CONTAIN_MIN_SHARE = 0.5   # containment counts when the shorter phrase is at least half the longer one
+# Name/title fields (decided 5 Dec, after the dev run): correct when every content word of the gold is in the
+# app's value and that value is at most NAME_MAX_WORDS words. Other scalar fields keep the rules above.
+NAME_FIELDS = ("topic", "subject", "destination", "title")
+NAME_MAX_WORDS = 15
+NAME_STOPWORDS = {"a", "an", "the", "of", "for", "to", "and", "by", "in", "on", "with"}
 
 
 def _names(gold_item, aliases):
@@ -59,7 +64,20 @@ def match_lists(gold, pred, aliases):
     return matched, missed, extra
 
 
-def scalar_correct(gold, pred, aliases):
+def is_name_field(name):
+    return name.endswith("_name") or name in NAME_FIELDS
+
+
+def name_words_contained(gold, pred):
+    """Every content word of gold appears in pred (plurals equal), and pred is a name, not a sentence."""
+    p = tokens(pred)
+    g = [t for t in tokens(gold) if t not in NAME_STOPWORDS]
+    return bool(g) and len(p) <= NAME_MAX_WORDS and all(t in p for t in g)
+
+
+def scalar_correct(gold, pred, aliases, field=None):
+    if field and is_name_field(field) and any(name_words_contained(g, pred) for g in _names(gold, aliases)):
+        return True
     for g in _names(gold, aliases):
         gn = numbers(g)
         if gn:
@@ -104,7 +122,7 @@ def score_field(name, gold, pred, aliases):
         res.update(precision=round(prec, 4), recall=round(rec, 4), f1=round(f1, 4), n_gold=len(g), n_pred=len(p),
                    missed=missed, extra=extra, correct=ok, outcome="correct" if ok else "wrong")
         return res
-    ok = scalar_correct(str(gold), str(pred), aliases)
+    ok = scalar_correct(str(gold), str(pred), aliases, name)
     res.update(correct=ok, outcome="correct" if ok else "wrong")
     if not ok:
         res.update(gold=gold, pred=pred)

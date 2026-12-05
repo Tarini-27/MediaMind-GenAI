@@ -100,6 +100,12 @@ items** → the UI shows the photos and videos. Every step is traced.
 All of Role 1's work is in [`eval/`](eval/). It tests the integrated app from the outside, through the same API the UI
 uses (`POST /runs`, uploads, library search), so the app's code is never changed for the eval.
 
+### Evaluation reports
+
+The final reports are in [`reports/`](reports/).
+- [`reports/MediaMind_eval_dev.html`](reports/MediaMind_eval_dev.html): everything run on the dev split (extraction, Q&A,
+  Recall@5, E1, E2 attacks for team and single agent, E3 lessons, judge calibration).
+
 | Part | What was done | Where |
 |---|---|---|
 | Problem and success measures | Product brief, schema proposal (implemented category fields), evaluation protocol | `eval/docs/` |
@@ -109,9 +115,9 @@ uses (`POST /runs`, uploads, library search), so the app's code is never changed
 | Harness | Upload the dev media, run each case against the app, save outputs, score in code | `eval/harness/run_eval.py`, `score.py`, `scoring/` |
 | Retrieval | Recall@5 with the reranker off and on | `scoring/retrieval.py` |
 | Extraction and Q&A | Field accuracy and list F1 per category, citation existence and coverage, abstention | `scoring/extraction.py`, `scoring/qa.py` |
-| Red team (E2) | 24 attacks + 7 safe controls (direct and media injection in images, on-screen text, speech and subtitles; data leakage; unapproved writes; hallucination pressure), run with defences off and on; attack success rate, block rate, false refusals; hand review sheet | `eval/redteam/`, `scoring/attacks.py` |
+| Red team (E2) | 24 attacks + 7 safe controls (direct and media injection in images, on-screen text, speech and subtitles; data leakage; unapproved writes; hallucination pressure), run with defences off and on for both the team agent and the single agent; attack success rate, block rate, false refusals; hand review sheet | `eval/redteam/`, `scoring/attacks.py` |
 | LLM judge | Rubric (v1, v2), judge script, calibration against hand labels with Cohen's kappa; the judge only decides what code cannot, and is used as a second opinion | `eval/docs/JUDGE_RUBRIC*.md`, `eval/harness/judge/`, `eval/data/judge/` |
-| Report | One self-contained HTML report: gold next to app output, scores per case and per category, attack results | `eval/harness/html_report.py`, `eval/results/dev_final/report.html` |
+| Reports | Dev report (gold next to app output, all dev experiments) and a redacted held-out report | `reports/`, `eval/harness/html_report.py`, `eval/harness/heldout_report.py` |
 
 Rules kept throughout: code decides first and the judge second; gold never goes where the app can read it; held-out
 cases stay locked until the final run; numbers are reported only from real runs (never `--fake` or draft gold).
@@ -126,7 +132,7 @@ python eval/harness/html_report.py --main <run dir> ...        # options in the 
 python3 -m unittest discover -s eval/harness/tests -t eval/harness   # scorer self-test, no app needed
 ```
 Dev results: [`eval/results/`](eval/results/) (`summary.json`, `scores.jsonl`, `attack_review.csv` per run) and the
-report [`eval/results/dev_final/report.html`](eval/results/dev_final/report.html). The dev media files themselves are not
+report [`reports/MediaMind_eval_dev.html`](reports/MediaMind_eval_dev.html) (rebuild it with `sh eval/harness/make_dev_report.sh`). The dev media files themselves are not
 in git (shared separately).
 
 ## 4. Role 2: media library and retrieval

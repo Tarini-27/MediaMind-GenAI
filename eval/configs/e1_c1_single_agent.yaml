@@ -1,0 +1,9 @@
+# E1 on dev Q&A: agent_mode c1_single_agent (the base config since 02af8cb). Runs on config/mediamind.yaml.
+config_id: e1_c1_single_agent
+experiment: e1_dev
+app_config_name: base
+api: http://localhost:8000
+user_id: demo
+container: mediamind-genai-api-1
+upload_log: logs/upload_dev_2026-12-05.csv
+timeout_s: 300

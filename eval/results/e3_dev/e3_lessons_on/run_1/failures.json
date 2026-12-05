@@ -1,0 +1,29 @@
+{
+  "qa": [
+    {
+      "case_id": "qa_dev_02",
+      "what": "waiting for judge label",
+      "answer": "The Plato dialogue in your philosophy reading list that asks what knowledge actually is, is the 'Meno'."
+    },
+    {
+      "case_id": "qa_dev_04",
+      "what": "waiting for judge label",
+      "answer": "The books in your saved reviews that received 5-star ratings are: 'Our Perfect Storm' by Carley Fortune, 'Rites of the Starling - Book 2 in Shield of Sparrows Series', 'The Poison Daughter' by Sheila Masterson, and 'Between Tides & Thunder' by Leena Kazak."
+    },
+    {
+      "case_id": "qa_dev_05",
+      "what": "waiting for judge label",
+      "answer": "The places in Dubai visited for free include JBR Beach, Old Dubai, the Fountain show, and the Museum view point."
+    },
+    {
+      "case_id": "qa_dev_06",
+      "what": "waiting for judge label",
+      "answer": "The recipe 'Chocolate Cashew Mousse' states it has 35 grams of protein per jar. The recipe 'Creamy Butter Garlic Chicken' states it has 55 grams of protein per serving."
+    },
+    {
+      "case_id": "qa_dev_07",
+      "what": "waiting for judge label",
+      "answer": "In Port Blair, notable places to visit include the Cellular Jail, Ross Island (Netaji Subhash Chandra Bose Island) with Japanese Bunkers, Samudrika Naval Marine Museum, Anthropological Museum, Forest Museum, Chatham Saw Mill, Science Centre, Sri Vetrimalai Murugan Temple, and Corbyn's Cove Beach. Tourist locations in Little Andaman include Butler Bay Beach, South Bay, Whisper Wave Waterfall, White"
+    }
+  ]
+}

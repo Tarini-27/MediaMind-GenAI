@@ -89,6 +89,16 @@ class ExtractionTests(unittest.TestCase):
         self.assertTrue(extraction.scalar_correct("flight, train and boat", "Flights, trains, boats", {}))
         self.assertFalse(extraction.scalar_correct("Vietnam", "Thailand", {}))
 
+    def test_name_fields_key_words(self):
+        sc = extraction.scalar_correct
+        self.assertTrue(sc("lower body workout", "a simple way to build your own lower body workout", {}, "workout_name"))
+        self.assertTrue(sc("harness engineering for coding agents",
+                           "Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents", {}, "topic"))
+        self.assertFalse(sc("Our Perfect Storm by Carley Fortune (book review)", "Our Perfect Storm a novel", {}, "subject"))
+        long_pred = "this is a long sentence that happens to mention a lower body workout somewhere in the middle of it"
+        self.assertFalse(sc("lower body workout", long_pred, {}, "workout_name"))      # over 15 words
+        self.assertFalse(sc("lower body workout", "a simple way to build your own lower body workout", {}, "cost"))  # not a name field
+
     def test_redaction(self):
         s = extraction.score_case(EXT, row({"record": {"category_fields": {"ingredients_list": ["x"]}}}), redact_gold=True)
         self.assertNotIn("cashew", json.dumps(s))

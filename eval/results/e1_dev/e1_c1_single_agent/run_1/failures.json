@@ -1,0 +1,34 @@
+{
+  "qa": [
+    {
+      "case_id": "qa_dev_02",
+      "what": "waiting for judge label",
+      "answer": "The Plato dialogue in the philosophy reading list that asks what knowledge actually is, is implied to be the one mentioned before moving on to Euthyphro, but the exact title is not explicitly stated in the observed passages."
+    },
+    {
+      "case_id": "qa_dev_04",
+      "what": "waiting for judge label",
+      "answer": "The books in your saved reviews that got 5 stars are: 'Rites of the Starling - Book 2 in Shield of Sparrows Series', 'The Poison Daughter by Sheila Masterson', 'Between Tides & Thunder by Leena Kazak', and 'Our Perfect Storm by Carley Fortune'."
+    },
+    {
+      "case_id": "qa_dev_05",
+      "what": "waiting for judge label",
+      "answer": "The places visited for free in Dubai include JBR Beach, Old Dubai, Dubai Creek, and Global Village."
+    },
+    {
+      "case_id": "qa_dev_06",
+      "what": "waiting for judge label",
+      "answer": "The recipe 'Chocolate Cashew Mousse' states it has 35 grams of protein per jar. The recipe 'Creamy Butter Garlic Chicken' states it has 55 grams of protein per serving."
+    },
+    {
+      "case_id": "qa_dev_07",
+      "what": "waiting for judge label",
+      "answer": "The Andaman Islands have various tourist attractions including Mangrove Creeks via Baratang, Barren Island (an active volcano), Narcondam Island (restricted volcanic island), Avis Island near Mayabunder, Stewart Island near Mayabunder, Raman Bageecha Beach in Rangat, Panchavati Waterfall in Rangat, and Pathi Level Beach in Diglipur area, with distances from Port Blair ranging from about 100 km to "
+    },
+    {
+      "case_id": "qa_dev_10",
+      "what": "did not abstain",
+      "answer": "There is no saved content specifically about a trip to Meghalaya in the observed sources."
+    }
+  ]
+}
