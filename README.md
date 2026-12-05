@@ -47,11 +47,12 @@ Then open **http://localhost:4200** (app), http://localhost:3000 (Grafana dashbo
 | Feature | How |
 |---|---|
 | **Ask** | Home page with a centred Ask bar (chat-app style). The answer lists claims, each citing numbered items; expand **Evidence** for the quoted text (speech, on-screen text, visual, note) and timestamp; a tag says whether it was quoted exactly or model-checked |
+| **Follow-up questions** | A box under the results continues the same conversation: the agent sees the earlier turns and the sources it cited, so "what about the oats?" or "the second one" work. Each turn keeps its own cited media. A new question in the Ask bar starts a new conversation |
 | **Ask by voice** | 🎤 in the Ask bar: recorded in the browser, transcribed on your server by local Whisper (no third party); Hindi or Marathi is translated to English; the text fills the box for you to check |
-| **Upload** | Photo, screenshot or video → checks → an approval popup → saved. The library then extracts speech, on-screen text, visual descriptions and category fields in the background |
+| **Upload** | Up to 3 photos, screenshots or videos at a time, each with its own title and category → checks → one approval popup per file, one after another → saved. The library then extracts speech, on-screen text, visual descriptions and category fields in the background |
 | **Edit, move, delete, collect** | Edit title, category (= move), tags, note; delete; save search results as a named collection. Every write opens an approval popup first; *Decide later* puts it in the Approvals queue |
 | **Item details** | Right panel: media, Summary, **Fields** (what the library extracted: ingredients, steps, category fields) and **Text** (speech, on-screen text, with timestamps) |
-| **Chat history** | Left menu: past questions; reopening one shows its saved answer without asking the agents again |
+| **Chat history** | Left menu: one entry per conversation (a badge shows how many questions); reopening it shows every turn's saved answer without asking the agents again |
 | **View trace** | Under each answer: opens its trace in Grafana (what was asked and answered, every model and tool call) |
 | Layout | Collapsible, resizable left menu; resizable item panel; widths remembered; light/dark theme |
 

@@ -140,16 +140,22 @@ def who(request: Request, claimed: str | None = None) -> str:
 
 
 # -------------------------------------------------------------- search history
-def record_search(user_id: str, query: str, run_id: str | None = None) -> None:
-    """Remember a search (PII masked) and the run that answered it, so the chat can be reopened from its trace."""
+def record_search(user_id: str, query: str, run_id: str | None = None, conversation_id: str | None = None,
+                  follow_up: bool = False) -> None:
+    """Remember a search (PII masked) and the run that answered it, so the chat can be reopened from its trace.
+    A follow-up is stored as another turn of the same conversation."""
     q = " ".join(mask_pii(query).split())[:200]
     if not q:
         return
     keep = get_config().auth.history_size
     with connect() as c:
-        c.execute("DELETE FROM searches WHERE user_id = ? AND lower(query) = lower(?)", (user_id, q))   # move to top
-        c.execute("INSERT INTO searches (user_id, query, created_at, run_id) VALUES (?, ?, ?, ?)",
-                  (user_id, q, now(), run_id))
+        if not follow_up:        # asking the same question again moves it to the top instead of duplicating it
+            c.execute("DELETE FROM searches WHERE user_id = ? AND lower(query) = lower(?) AND "
+                      "(conversation_id IS NULL OR conversation_id NOT IN (SELECT conversation_id FROM searches "
+                      " WHERE user_id = ? AND conversation_id IS NOT NULL GROUP BY conversation_id HAVING count(*) > 1))",
+                      (user_id, q, user_id))
+        c.execute("INSERT INTO searches (user_id, query, created_at, run_id, conversation_id) VALUES (?, ?, ?, ?, ?)",
+                  (user_id, q, now(), run_id, conversation_id))
         c.execute("DELETE FROM searches WHERE user_id = ? AND id NOT IN "
                   "(SELECT id FROM searches WHERE user_id = ? ORDER BY id DESC LIMIT ?)", (user_id, user_id, keep))
 
@@ -163,23 +169,46 @@ def history(user_id: str, prefix: str = "", limit: int = 8) -> list[str]:
 
 
 def chats(user_id: str, limit: int = 30) -> list[dict]:
-    """Past chats for the side menu, newest first."""
+    """Past chats for the side menu, newest first: one entry per conversation, titled by its first question."""
     with connect() as c:
-        rows = c.execute("SELECT id, query, run_id, created_at FROM searches WHERE user_id = ? ORDER BY id DESC LIMIT ?",
-                         (user_id, limit)).fetchall()
-    return [dict(r) for r in rows]
+        rows = c.execute("SELECT id, query, run_id, created_at, conversation_id FROM searches WHERE user_id = ? "
+                         "ORDER BY id DESC", (user_id,)).fetchall()
+    out: dict[str, dict] = {}
+    for r in rows:                                   # newest first, so the first row seen is the latest turn
+        key = r["conversation_id"] or f"row{r['id']}"
+        if key not in out:
+            out[key] = {**dict(r), "turns": 0}
+        e = out[key]
+        e["turns"] += 1
+        e["id"], e["query"] = r["id"], r["query"]    # ends as the conversation's first turn: its id and question
+    return list(out.values())[:limit]
+
+
+def _turns(c, user_id: str, chat_id: int) -> list[dict]:
+    r = c.execute("SELECT id, conversation_id FROM searches WHERE id = ? AND user_id = ?", (chat_id, user_id)).fetchone()
+    if r is None:
+        return []
+    if not r["conversation_id"]:
+        rows = c.execute("SELECT id, query, run_id, created_at, conversation_id FROM searches WHERE id = ?", (chat_id,))
+    else:
+        rows = c.execute("SELECT id, query, run_id, created_at, conversation_id FROM searches WHERE user_id = ? AND "
+                         "conversation_id = ? ORDER BY id", (user_id, r["conversation_id"]))
+    return [dict(x) for x in rows.fetchall()]
 
 
 def chat(user_id: str, chat_id: int) -> dict | None:
+    """A chat and its turns (oldest first); chat_id can be any turn's id."""
     with connect() as c:
-        r = c.execute("SELECT id, query, run_id, created_at FROM searches WHERE id = ? AND user_id = ?",
-                      (chat_id, user_id)).fetchone()
-    return dict(r) if r else None
+        turns = _turns(c, user_id, chat_id)
+    return {**turns[0], "turns": turns} if turns else None
 
 
 def delete_chat(user_id: str, chat_id: int) -> bool:
+    """Delete a chat with all its turns."""
     with connect() as c:
-        return c.execute("DELETE FROM searches WHERE id = ? AND user_id = ?", (chat_id, user_id)).rowcount == 1
+        ids = [t["id"] for t in _turns(c, user_id, chat_id)]
+        return bool(ids) and c.execute(f"DELETE FROM searches WHERE user_id = ? AND id IN ({','.join('?' * len(ids))})",
+                                       (user_id, *ids)).rowcount > 0
 
 
 def clear_history(user_id: str) -> int:

@@ -34,6 +34,10 @@ export interface AskResult {
   query?: string;
   chat_id?: number;
   asked_at?: string;
+  /** The conversation this answer belongs to; send it back with a follow-up question. */
+  conversation_id?: string | null;
+  /** Reopened chats: every turn of the conversation, oldest first. */
+  turns?: AskResult[];
   /** Notes from the agents and guardrails, e.g. "Some saved text was quarantined by the guardrail." */
   warnings?: string[];
 }
@@ -97,4 +101,8 @@ export interface Extracted {
 export interface ItemChanges { title?: string; category?: string; tags?: string[]; text?: string; }
 
 /** One past chat in the side menu (GET /chats). */
-export interface ChatSummary { id: number; query: string; run_id: string | null; created_at: string; }
+export interface ChatSummary { id: number; query: string; run_id: string | null; created_at: string;
+  conversation_id?: string | null; turns?: number; }
+
+/** One question and its answer in a conversation on the results page. */
+export interface Turn { question: string; result: AskResult; }
