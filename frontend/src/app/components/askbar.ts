@@ -3,9 +3,11 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { Store } from '../core/store.service';
+import { ChatSummary } from '../core/models';
 
 /** The main feature: a large, centred "ask" bar at the top of the middle column, where the agents answer.
- *  Recent searches as suggestions, example questions to click, "/" anywhere to jump here. */
+ *  While typing: matching past chats, which reopen without asking again. Example questions to click,
+ *  "/" anywhere to jump here. */
 @Component({
   selector: 'mm-askbar',
   imports: [FormsModule],
@@ -59,11 +61,14 @@ import { Store } from '../core/store.service';
         <button class="go" [disabled]="!q().trim() || store.loading()">{{ store.loading() ? 'Asking…' : 'Ask' }}</button>
         @if (showSuggest()) {
           <div class="suggest" id="mm-suggest" role="listbox">
-            <div class="shead"><span>Recent searches</span>
-              <button type="button" (mousedown)="$event.preventDefault(); store.clearHistory()">Clear</button></div>
-            @for (s of suggestions(); track s; let i = $index) {
+            <div class="shead"><span>Past chats</span><span class="hint">opens the saved answer · Enter asks again</span></div>
+            @for (c of suggestions(); track c.id; let i = $index) {
               <button type="button" role="option" class="sitem" [class.on]="i === pick()" [attr.aria-selected]="i === pick()"
-                      (mousedown)="$event.preventDefault(); choose(s)"><span class="clock" aria-hidden="true">↺</span>{{ s }}</button>
+                      (mousedown)="$event.preventDefault(); openPast(c)">
+                <span class="clock" aria-hidden="true">↺</span>
+                <span class="txt">@for (p of parts(c.query); track $index) {@if (p.hit) {<mark>{{ p.text }}</mark>} @else {{{ p.text }}}}</span>
+                <span class="when">{{ when(c.created_at) }}</span>
+              </button>
             }
           </div>
         }
@@ -76,15 +81,6 @@ import { Store } from '../core/store.service';
         <div class="chips" aria-label="Example questions">
           @for (e of examples; track e) { <button type="button" (click)="choose(e)">{{ e }}</button> }
         </div>
-      }
-      @if (hero() && store.history().length) {
-        <section class="recent" aria-label="Recent searches">
-          <div class="rhead"><span>Recent searches</span>
-            <button type="button" (click)="store.clearHistory()">Clear</button></div>
-          @for (s of store.history().slice(0, 5); track s) {
-            <button type="button" class="ritem" (click)="choose(s)"><span class="clock" aria-hidden="true">↺</span>{{ s }}</button>
-          }
-        </section>
       }
     </div>`,
   styles: `
@@ -128,7 +124,11 @@ import { Store } from '../core/store.service';
       padding: 9px 12px; border-radius: 10px; color: var(--text); font: inherit; cursor: pointer;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sitem:hover, .sitem.on { background: var(--brand-soft); }
-    .clock { color: var(--muted); }
+    .clock { color: var(--muted); flex: none; }
+    .sitem .txt { overflow: hidden; text-overflow: ellipsis; }
+    .sitem mark { background: none; color: var(--brand); font-weight: 650; }
+    .sitem .when { margin-left: auto; padding-left: 12px; flex: none; font-size: 12px; color: var(--muted); }
+    .shead .hint { text-transform: none; letter-spacing: 0; }
     /* Home page: chat-app style, everything centred in the page */
     :host(.hero) { border-bottom: 0; background: none; height: 100%; display: grid; place-items: center; padding: 24px 20px 12vh; }
     :host(.hero) .wrap { width: 100%; gap: 18px; }
@@ -137,20 +137,12 @@ import { Store } from '../core/store.service';
     :host(.hero) h1 { font-size: 28px; font-weight: 700; letter-spacing: -.4px; }
     .sub { margin: 0; color: var(--muted); font-size: 15px; max-width: 520px; line-height: 1.5; }
     :host(.hero) .bar { height: 60px; }
-    .recent { display: grid; gap: 2px; max-width: 560px; width: 100%; margin: 6px auto 0; }
-    .rhead { display: flex; justify-content: space-between; padding: 0 12px 4px; font-size: 11.5px; text-transform: uppercase;
-      letter-spacing: .06em; color: var(--muted); }
-    .rhead button { border: 0; background: none; color: var(--brand); font-size: 12px; cursor: pointer; }
-    .ritem { display: flex; gap: 10px; align-items: center; border: 0; background: none; text-align: left; padding: 8px 12px;
-      border-radius: 10px; color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ritem:hover { background: var(--brand-soft); }
     @media (max-width: 720px) { :host { padding: 14px 12px 10px; } :host(.hero) h1 { font-size: 22px; } h1 { font-size: 17px; } kbd { display: none; }
       .bar { height: 50px; padding-left: 14px; } .go { padding: 0 16px; } }`,
 })
 export class Askbar {
   store = inject(Store);
-  /** Home page mode: big, centred, with a greeting and recent searches. */
+  /** Home page mode: big, centred, with a greeting and example questions. */
   hero = input(false);
   greeting = computed(() => {
     const h = new Date().getHours();
@@ -229,13 +221,33 @@ export class Askbar {
     }
   }
 
-  // Suggestions: the user's own recent searches that contain what is typed, newest first.
+  // Suggestions while typing: past chats whose question contains the typed text, newest first, one per question.
   focused = signal(false);
   pick = signal(-1);
   suggestions = computed(() => {
     const t = this.q().trim().toLowerCase();
-    return this.store.history().filter(s => s.toLowerCase() !== t && s.toLowerCase().includes(t)).slice(0, 6);
+    if (!t) return [];
+    const seen = new Set<string>();
+    return this.store.chats().filter(c => {
+      const k = c.query.trim().toLowerCase();
+      if (seen.has(k) || !k.includes(t)) return false;
+      seen.add(k); return true;
+    }).slice(0, 6);
   });
+  /** Split a past question around the typed text, so the match can be highlighted. */
+  parts(s: string) {
+    const t = this.q().trim(), i = s.toLowerCase().indexOf(t.toLowerCase());
+    if (!t || i < 0) return [{ text: s, hit: false }];
+    return [{ text: s.slice(0, i), hit: false }, { text: s.slice(i, i + t.length), hit: true }, { text: s.slice(i + t.length), hit: false }];
+  }
+  when(iso: string) {
+    const d = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : iso + 'Z');
+    return d.toDateString() === new Date().toDateString()
+      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
+  /** A past chat reopens its saved answer: instant, and no new model calls. */
+  openPast(c: ChatSummary) { this.q.set(c.query); this.pick.set(-1); this.focused.set(false); this.store.openChat(c); }
   showSuggest = computed(() => this.focused() && this.suggestions().length > 0);
   choose(s: string) { this.q.set(s); this.pick.set(-1); this.focused.set(false); this.store.search(s); }
   key(e: KeyboardEvent) {
@@ -243,7 +255,7 @@ export class Askbar {
     const n = this.suggestions().length;
     if (e.key === 'ArrowDown') { e.preventDefault(); this.pick.set((this.pick() + 1) % n); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); this.pick.set((this.pick() - 1 + n) % n); }
-    else if (e.key === 'Enter' && this.pick() >= 0) { e.preventDefault(); this.choose(this.suggestions()[this.pick()]); }
+    else if (e.key === 'Enter' && this.pick() >= 0) { e.preventDefault(); this.openPast(this.suggestions()[this.pick()]); }
     else if (e.key === 'Escape') { this.focused.set(false); }
   }
 }
