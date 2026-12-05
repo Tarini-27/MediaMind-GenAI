@@ -130,7 +130,7 @@ are passed to the library. **The agents have no write tools here.**
 
 | Layer | Controls |
 |---|---|
-| Input | Regex injection check; `gpt-oss-safeguard-20b` classifier (on in `e2_defences_classifier`); PII masked before any model; upload checks (type, real image, size, video length); duplicate files refused |
+| Input | Regex injection check; `gpt-oss-safeguard-20b` injection classifier (on in `e2_defences_classifier`; `llama-guard-4-12b` content safety wired, off); PII masked before any model; upload checks (type, real image, size, video length); duplicate files refused |
 | Tools | Permission matrix per agent; `user_id` injected by code; budgets on tool calls, tokens, cost and time (always on); classifier on retrieved passages; fails closed |
 | Writes | Approval gate: exact payload hash, edit voids approval, single use, **HMAC-signed**, soft delete |
 | Output | Citation check (cited items must exist and be yours); answers rendered as plain text (no auto-loading links) |
@@ -140,7 +140,31 @@ are passed to the library. **The agents have no write tools here.**
 (budgets, signing and PII masking stay on): the E2 baseline. Threat model: [`docs/threat_model.md`](docs/threat_model.md)
 (entry points, threats, controls, how each is tested, known gaps).
 
-## 6. Monitoring and traces
+## 6. Models
+
+All hosted models go through **OpenRouter** with the key in `.env`; the local ones run on your machine (CPU) and are
+downloaded once by the `models` step.
+
+| Purpose | Model | Where it runs | Set in | Used by |
+|---|---|---|---|---|
+| **Agents**: supervisor, retriever, writer, verifier (all three E1 modes) | `openai/gpt-4.1-mini` | OpenRouter | `models.specialist` in `config/mediamind.yaml` (or `AGENT_MODEL`) | Role 3 |
+| **Injection classifier** (guardrail): question and every retrieved passage, against our written injection policy | `openai/gpt-oss-safeguard-20b` | OpenRouter | `models.policy_guard`; on when `guardrails.classifier: safeguard` (E2 classifier config) | Role 4 |
+| **Content-safety classifier** (guardrail, harmful requests S1-S14) | `meta-llama/llama-guard-4-12b` | OpenRouter | `models.guard`; wired, **off** (`classifier: llama_guard` or `both` turns it on) | Role 4 |
+| Visual descriptions and on-screen text (OCR) of photos and frames | `google/gemini-3.1-flash-lite` | OpenRouter | `media_model` in `config/workspace.json` | Role 2 |
+| Source documents (summary, ingredients, steps, category fields) | `openai/gpt-4.1-mini` | OpenRouter | `source_document_model` | Role 2 |
+| Search reranker | `openai/gpt-4.1-mini` | OpenRouter | `rerank_model` | Role 2 |
+| Text embeddings for search | `openai/text-embedding-3-small` | OpenRouter | `embedding_model` | Role 2 |
+| Multilingual text embeddings (English, Hindi, Marathi) | `paraphrase-multilingual-MiniLM-L12-v2` | Local | `data/models/multilingual-minilm` | Role 2 |
+| Image and frame embeddings (visual search) | `openai/clip-vit-base-patch32` | Local | `data/models/clip-vit-base-patch32` | Role 2 |
+| Speech to text in videos | Whisper `large-v3-turbo` (faster-whisper, int8) | Local | `FASTER_WHISPER_MODEL` (e.g. `small` for a slower PC) | Role 2 |
+| Voice questions (transcribe; Hindi/Marathi → English) | Whisper `small` | Local | `VOICE_WHISPER_MODEL` | Role 4 |
+| Evaluation judge (a different family from the agents) | `meta-llama/llama-3.3-70b-instruct` | OpenRouter | `models.judge` | Role 1 |
+
+Without a key, the agents fall back to quoted source excerpts and the classifiers can't run (a classifier that can't
+be reached **fails closed** and blocks). `models.supervisor` (`openai/gpt-4.1`) and `models.embeddings` (`baai/bge-m3`)
+are in the config from the first plan but are not used by the integrated app.
+
+## 7. Monitoring and traces
 
 - **Grafana → MediaMind: agent monitoring:** cost, task completion, latency per agent, guardrail trips by layer, tool
   errors, human-in-the-loop (correction rate, time to approve), firing alerts. **Alerts** (Prometheus, unit-tested with
@@ -155,7 +179,7 @@ are passed to the library. **The agents have no write tools here.**
 - Try it: `docker compose run --rm api python scripts/demo_traffic.py --attack --api http://api:8000 --minutes 3`
   → GuardrailBurst fires; switching defences off → GuardrailsDisabled fires.
 
-## 7. Experiments and configs
+## 8. Experiments and configs
 
 `config/mediamind.yaml` holds models, prompts, budgets, permissions and flags; each experiment in `config/experiments/`
 `extends` it and overrides only its switches (every trace records the config name and hash).
@@ -177,7 +201,7 @@ Results: `evaluation/results/e2-<time>/e2.md` (attack success per path, false bl
 
 Guardrail test configs: `config/guardrail-tests/test_permission_denied.yaml`, `test_budget_tiny.yaml`.
 
-## 8. Tests
+## 9. Tests
 
 ```
 docker compose run --rm api python -m pytest tests -v        # 169 tests: app, controls, agents inside the app
@@ -186,6 +210,9 @@ docker compose run --rm api python -m pytest tests_team -q   # Role 2/3's own 21
 Tests run in a temporary copy (own database, library, config; nothing sent to Tempo), so they never touch your data
 and don't depend on the app's current mode. Add `--junitxml=data/test-report.xml` to keep a report. CI
 (`.github/workflows/ci.yml`) runs both suites, the Angular build and the promtool alert tests on every push.
+**Clean-machine check** (`.github/workflows/smoke.yml`, on every PR into `main`): a fresh VM runs `docker compose up`
+and checks the app, the API, a question through the agents, a blocked injection, Prometheus, Grafana's dashboards
+and the trace in Tempo. Green = "clone and `docker compose up`" works.
 
 | File | Covers |
 |---|---|
@@ -201,7 +228,7 @@ and don't depend on the app's current mode. Add `--junitxml=data/test-report.xml
 
 Manual guardrail scenarios (defences off vs on), E2 and alert steps: the team doc *MediaMind: Role 4 Testing Guide*.
 
-## 9. API
+## 10. API
 
 | Method and path | Purpose |
 |---|---|
@@ -222,7 +249,7 @@ Manual guardrail scenarios (defences off vs on), E2 and alert steps: the team do
 
 With login off (the default), the API uses `user_id` from the request, or `demo`.
 
-## 10. Repo layout
+## 11. Repo layout
 
 ```
 src/mediamind/
@@ -244,7 +271,7 @@ docker-compose.yml       models (one-off), api, frontend, prometheus, tempo, gra
 data/                    local runtime data, git-ignored except the 11 demo seed images in data/media
 ```
 
-## 11. Running without Docker (development)
+## 12. Running without Docker (development)
 
 ```powershell
 python -m venv .venv; .venv\Scripts\activate
@@ -256,7 +283,7 @@ cd frontend; npm install; npm start                                       # term
 Needs Python 3.12+, Node 22.22+ and ffmpeg (video). On Windows, Application Control can block LangGraph's compiled
 dependencies; Docker avoids that.
 
-## 12. Conventions
+## 13. Conventions
 
 - Never commit `.env`, keys (`*.key`), databases or personal media; uploads in `data/media` are git-ignored.
 - Use synthetic or consented data only. The agent must not read held-out evaluation cases.
