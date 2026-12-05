@@ -1,0 +1,1060 @@
+openapi: 3.1.0
+info:
+  title: MediaMind API
+  version: 0.2.0
+  summary: Multimedia RAG over a user's saved photos and videos, with a human approval gate on every write.
+  description: |
+    Written by hand from the code on branch `role1` (= main after PR #2), file
+    `src/mediamind/api/main.py` (the app Docker runs: `uvicorn mediamind.api.main:app`, port 8000).
+    It is not FastAPI's generated `/openapi.json`; the live app also serves that at
+    `/openapi.json` and `/docs`, but most handlers return plain dicts, so the generated spec has
+    no response schemas. Response schemas below are taken from the handler code.
+
+    **Who the caller is.** Every user-scoped route accepts an optional `user_id`. With
+    `auth.required: false` (the default in `config/mediamind.yaml`) the server trusts it and falls
+    back to `demo`. With `auth.required: true` (or `MEDIAMIND_AUTH=on`) the `mm_session` cookie
+    decides and any `user_id` sent is ignored; without a session the route answers 401.
+    Other users' items, runs and proposals look absent (404), never forbidden.
+
+    **Writes.** Nothing in the library changes directly. Uploads, edits, moves, collections and
+    deletes create a *proposal* (status `pending`); it is applied only by
+    `POST /approvals/{pid}/approve`, which signs the exact payload hash.
+
+    **Through the UI.** The Angular frontend (port 4200) proxies `/api/*` to this server with the
+    `/api` prefix removed, so `/api/ask` in the browser is `/ask` here.
+  license:
+    name: Unlicensed (course project)
+servers:
+  - url: http://localhost:8000
+    description: API container (docker compose)
+  - url: http://localhost:4200/api
+    description: Same API through the frontend's nginx proxy
+tags:
+  - name: system
+  - name: auth
+  - name: ask
+    description: Questions answered by the agents; every question is a traced run.
+  - name: history
+  - name: library
+  - name: uploads
+    description: Two-step upload (metadata proposal, then bytes), then approval.
+  - name: approvals
+    description: The human approval gate for every write.
+  - name: voice
+security:
+  - {}
+  - sessionCookie: []
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      operationId: health
+      summary: Liveness check
+      security: [{}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean, const: true}}, required: [ok]}
+
+  /metrics:
+    get:
+      tags: [system]
+      operationId: metrics
+      summary: Prometheus metrics (text exposition format)
+      security: [{}]
+      responses:
+        "200":
+          description: Prometheus text format
+          content:
+            text/plain:
+              schema: {type: string}
+
+  /auth/signup:
+    post:
+      tags: [auth]
+      operationId: signup
+      summary: Create an account and start a session
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Credentials"}
+      responses:
+        "200":
+          description: Account created; `mm_session` cookie set
+          headers:
+            Set-Cookie: {$ref: "#/components/headers/SessionCookie"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserId"}
+        "400": {$ref: "#/components/responses/Error", description: "Username must be 3-32 chars of letters, digits, . _ -; password 8-128 chars"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Log in and start a session
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Credentials"}
+      responses:
+        "200":
+          description: Logged in; `mm_session` cookie set
+          headers:
+            Set-Cookie: {$ref: "#/components/headers/SessionCookie"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserId"}
+        "401": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the current session and clear the cookie
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Ok"}
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: me
+      summary: Who the caller is, and whether login is switched on
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id: {type: string}
+                  login: {type: boolean, description: "false = login is off and the UI skips the login screen"}
+                required: [user_id, login]
+        "401": {$ref: "#/components/responses/Error"}
+
+  /ask:
+    post:
+      tags: [ask]
+      operationId: ask
+      summary: Ask a question about your saved media (the UI's search box)
+      description: |
+        Runs the configured agent runner (`experiment.agent_mode`: `c1_single_agent` by default,
+        or `team` / `c0_workflow`) with input injection scan, optional model classifier, PII
+        masking, tool-output scan and output citation check. A blocked question returns 200 with
+        `blocked` set and is not kept in history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AskIn"}
+      responses:
+        "200":
+          description: Answer (or a refusal when blocked)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AskOut"}
+        "400": {$ref: "#/components/responses/Error", description: "Bad conversation_id"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "500": {$ref: "#/components/responses/RunFailed"}
+        "504": {$ref: "#/components/responses/RunFailed"}
+
+  /runs:
+    post:
+      tags: [ask]
+      operationId: createRun
+      summary: Run one request end to end and write its trace (used by the evaluation harness)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RunIn"}
+      responses:
+        "200":
+          description: Run result. Failures are reported in `status` / `error`, not as HTTP errors.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RunOut"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /runs/{run_id}:
+    get:
+      tags: [ask]
+      operationId: getRun
+      summary: A run's full trace (owner only)
+      description: Trace format v0.1, see docs/trace_format.md. Stored at data/traces/<run_id>.json.
+      parameters:
+        - {name: run_id, in: path, required: true, schema: {type: string}}
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: The trace
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Trace"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /history:
+    get:
+      tags: [history]
+      operationId: searchHistory
+      summary: Recent searches, newest first, filtered by a typed prefix (up to 8)
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string, default: ""}, description: "Substring to match (case-insensitive)"}
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: Past questions
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
+        "401": {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [history]
+      operationId: deleteHistory
+      summary: Clear all search history
+      parameters:
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: Number of rows removed
+          content:
+            application/json:
+              schema: {type: object, properties: {deleted: {type: integer}}, required: [deleted]}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /chats:
+    get:
+      tags: [history]
+      operationId: listChats
+      summary: Past chats for the side menu, newest first (one per conversation)
+      parameters:
+        - $ref: "#/components/parameters/UserIdQuery"
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 30, minimum: 1, maximum: 100}, description: "Clamped to 1-100"}
+      responses:
+        "200":
+          description: Chats
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/ChatSummary"}}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /chats/{chat_id}:
+    parameters:
+      - {name: chat_id, in: path, required: true, schema: {type: integer}, description: "Id of any turn in the chat"}
+      - $ref: "#/components/parameters/UserIdQuery"
+    get:
+      tags: [history]
+      operationId: openChat
+      summary: Reopen a past chat from its stored traces, without asking the agents again
+      description: Cited items are looked up fresh, so items deleted since are left out and edits show.
+      responses:
+        "200":
+          description: The latest turn at top level, plus all turns oldest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/ChatTurn"}
+                  - type: object
+                    properties:
+                      turns: {type: array, items: {$ref: "#/components/schemas/ChatTurn"}}
+                      chat_id: {type: integer}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "410": {$ref: "#/components/responses/Error", description: "The chat's traces are no longer stored"}
+    delete:
+      tags: [history]
+      operationId: deleteChat
+      summary: Delete a chat
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema: {type: object, properties: {deleted: {type: boolean, const: true}}, required: [deleted]}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /items:
+    get:
+      tags: [library]
+      operationId: listItems
+      summary: The caller's saved items, by category or by collection
+      parameters:
+        - $ref: "#/components/parameters/UserIdQuery"
+        - name: category
+          in: query
+          required: false
+          schema: {type: string, default: all}
+          description: "`all` or a category. Legacy names (recipe, workout, place) are converted."
+        - name: collection
+          in: query
+          required: false
+          schema: {type: string}
+          description: Collection id; when set, `category` is ignored
+      responses:
+        "200":
+          description: Items, oldest first
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Item"}}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /items/counts:
+    get:
+      tags: [library]
+      operationId: itemCounts
+      summary: Live item counts per category, plus `all`
+      parameters:
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: Category -> count
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {type: integer}
+                properties: {all: {type: integer}}
+                required: [all]
+        "401": {$ref: "#/components/responses/Error"}
+
+  /items/{item_id}/extracted:
+    get:
+      tags: [library]
+      operationId: itemExtracted
+      summary: What the library extracted from an item's file (Fields and Text tabs)
+      parameters:
+        - {name: item_id, in: path, required: true, schema: {type: string}}
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: |
+            Extraction, or `{"status": "agents_off"}` when the agent library is not loaded, or
+            `{"status": "unavailable"}` when it could not be read.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Extracted"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+
+  /items/{item_id}/update:
+    post:
+      tags: [library, approvals]
+      operationId: proposeUpdate
+      summary: Propose changing an item's title, category (move), tags or note
+      description: Creates a pending `library.update` proposal showing before and after. Nothing changes until approved.
+      parameters:
+        - {name: item_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UpdateIn"}
+      responses:
+        "200": {$ref: "#/components/responses/ProposalCreated"}
+        "400": {$ref: "#/components/responses/Error", description: "Empty title, bad category, nothing changed, or injection detected"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /items/{item_id}/delete:
+    post:
+      tags: [library, approvals]
+      operationId: proposeDelete
+      summary: Propose a soft delete of one item
+      description: Creates a pending `library.soft_delete` proposal. On approval the row is kept with `deleted_at` set and the agents forget the item.
+      parameters:
+        - {name: item_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UserOnlyIn"}
+      responses:
+        "200": {$ref: "#/components/responses/ProposalCreated"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /collections:
+    get:
+      tags: [library]
+      operationId: listCollections
+      summary: The caller's collections with live item counts
+      parameters:
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: Collections
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/Collection"}}
+        "401": {$ref: "#/components/responses/Error"}
+
+  /collections/propose:
+    post:
+      tags: [library, approvals]
+      operationId: proposeCollection
+      summary: Propose grouping items into a named collection
+      description: Creates a pending `library.collect` proposal. Reuses a collection with the same name (case-insensitive).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CollectIn"}
+      responses:
+        "200": {$ref: "#/components/responses/ProposalCreated"}
+        "400": {$ref: "#/components/responses/Error", description: "Empty name, 0 or >200 items, unknown items, or injection detected"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /library/status:
+    get:
+      tags: [library]
+      operationId: libraryStatus
+      summary: Processing state of the agents' library (queued, processing, ready, failed)
+      responses:
+        "200":
+          description: "Status, or `{\"enabled\": false}` when agents are not loaded"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LibraryStatus"}
+
+  /library/retry:
+    post:
+      tags: [library]
+      operationId: libraryRetry
+      summary: Queue failed or key-less sources for processing again
+      responses:
+        "200":
+          description: Number queued
+          content:
+            application/json:
+              schema: {type: object, properties: {queued: {type: integer}}, required: [queued]}
+        "503": {$ref: "#/components/responses/Error"}
+
+  /uploads/propose:
+    post:
+      tags: [uploads, approvals]
+      operationId: proposeUpload
+      summary: "Upload step 1: metadata checks, then a pending library.save proposal"
+      description: |
+        The server assigns the stored file name. With defences on, checks type, size and scans
+        `extracted_text` for injected instructions. One file per proposal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProposeIn"}
+      responses:
+        "200": {$ref: "#/components/responses/ProposalCreated"}
+        "400": {$ref: "#/components/responses/Error", description: "Unsupported type, too large, bad category, or injection detected"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /uploads/{pid}/blob:
+    post:
+      tags: [uploads]
+      operationId: uploadBlob
+      summary: "Upload step 2: the raw file bytes (accepted once, while pending)"
+      description: |
+        Bytes are stored in the pending folder, checked (real image, or readable video within
+        `max_video_seconds` = 180), hashed (SHA-256) and the hash is written into the proposal, so
+        approval covers the exact bytes. A file already saved or already waiting in Approvals is
+        refused with 409 and the proposal is rejected.
+      parameters:
+        - $ref: "#/components/parameters/ProposalId"
+        - $ref: "#/components/parameters/UserIdQuery"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+          image/*:
+            schema: {type: string, format: binary}
+          video/*:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: Stored in pending
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stored: {type: string, description: Server-assigned file name}
+                  bytes: {type: integer}
+                  sha256: {type: string}
+                  hash: {type: string, description: New payload hash of the proposal}
+                  duration_s: {type: [number, "null"]}
+                required: [stored, bytes, sha256, hash]
+        "400": {$ref: "#/components/responses/Error", description: "Empty file, or failed an image/video check"}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error", description: "Already uploaded, not pending, unknown proposal, or duplicate file"}
+        "413": {$ref: "#/components/responses/Error"}
+
+  /uploads/{pid}/preview:
+    get:
+      tags: [uploads]
+      operationId: uploadPreview
+      summary: The pending file (or a video's thumbnail) so the owner can see what they approve
+      parameters:
+        - $ref: "#/components/parameters/ProposalId"
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: The file
+          content:
+            image/*: {schema: {type: string, format: binary}}
+            video/*: {schema: {type: string, format: binary}}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /approvals:
+    get:
+      tags: [approvals]
+      operationId: listApprovals
+      summary: The caller's pending proposals
+      parameters:
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: Pending proposals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: string}
+                    action: {$ref: "#/components/schemas/ProposalAction"}
+                    payload: {$ref: "#/components/schemas/ProposalPayload"}
+                    hash: {type: string}
+                  required: [id, action, payload, hash]
+        "401": {$ref: "#/components/responses/Error"}
+
+  /approvals/{pid}/approve:
+    post:
+      tags: [approvals]
+      operationId: approve
+      summary: Approve a proposal and run its writer (traced as a run with mode "approve")
+      description: |
+        Signs the exact payload hash, then executes: `library.save` moves the file out of pending
+        (after re-checking its SHA-256 and duplicates), saves the record and queues it for the
+        agents' library; `library.update` / `library.soft_delete` / `library.collect` apply the change.
+      parameters:
+        - $ref: "#/components/parameters/ProposalId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DecisionIn"}
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApproveOut"}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error", description: "Not pending, file not uploaded, file changed, already saved, or no writer"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /approvals/{pid}/edit:
+    post:
+      tags: [approvals]
+      operationId: editProposal
+      summary: Edit a proposal's editable fields (voids any earlier approval)
+      description: |
+        Editable fields per action: library.save -> title, category, tags; library.collect -> name;
+        library.update -> title, category, tags, text. Other keys in `payload` are ignored.
+      parameters:
+        - $ref: "#/components/parameters/ProposalId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DecisionIn"}
+      responses:
+        "200":
+          description: Edited, back to pending
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {$ref: "#/components/schemas/ProposalStatus"}
+                  hash: {type: string}
+                  payload: {$ref: "#/components/schemas/ProposalPayload"}
+                required: [status, hash, payload]
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /approvals/{pid}/reject:
+    post:
+      tags: [approvals]
+      operationId: rejectProposal
+      summary: Reject a proposal (a pending upload's file is deleted)
+      parameters:
+        - $ref: "#/components/parameters/ProposalId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DecisionIn"}
+      responses:
+        "200":
+          description: Rejected
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string, const: rejected}}, required: [status]}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+
+  /approvals/{pid}/verify:
+    get:
+      tags: [approvals]
+      operationId: verifyApproval
+      summary: Audit one decision (HMAC signature over the exact approved payload)
+      parameters:
+        - $ref: "#/components/parameters/ProposalId"
+        - $ref: "#/components/parameters/UserIdQuery"
+      responses:
+        "200":
+          description: Audit result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposal_id: {type: string}
+                  action: {$ref: "#/components/schemas/ProposalAction"}
+                  status: {$ref: "#/components/schemas/ProposalStatus"}
+                  approved_at: {type: ["string", "number", "null"]}
+                  payload_hash: {type: string}
+                  approved_hash: {type: ["string", "null"]}
+                  payload_unchanged: {type: boolean}
+                  signature_valid: {type: boolean}
+                  signed_by_key: {type: ["string", "null"]}
+                  current_key: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+
+  /voice/status:
+    get:
+      tags: [voice]
+      operationId: voiceStatus
+      summary: Whether the local Whisper model for spoken questions is ready
+      security: [{}]
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [idle, loading, ready, error]}
+                  model: {type: string, description: "VOICE_WHISPER_MODEL, default small"}
+                  error: {type: ["string", "null"]}
+                required: [status, model, error]
+
+  /voice/transcribe:
+    post:
+      tags: [voice]
+      operationId: voiceTranscribe
+      summary: Transcribe a spoken question locally (max 5 MB / 30 s); non-English is also translated
+      description: The audio is not kept and the text is not logged. The result only fills the ask box.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                audio: {type: string, format: binary, description: "Content type audio/* or video/webm"}
+              required: [audio]
+      responses:
+        "200":
+          description: Transcript
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  text: {type: string, maxLength: 500}
+                  language: {type: string, examples: [en, hi, mr]}
+                  language_name: {type: string}
+                  english: {type: string, maxLength: 500}
+                required: [text, language, language_name, english]
+        "401": {$ref: "#/components/responses/Error"}
+        "413": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error", description: "Nothing heard, or missing form field"}
+        "500": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error", description: "Model loading, failed to load, or faster-whisper not installed"}
+
+  /media/{filename}:
+    get:
+      tags: [library]
+      operationId: getMedia
+      summary: An approved media file or thumbnail (static files from data/media)
+      description: With login on, served only to the file's owner; anyone else gets 404.
+      parameters:
+        - {name: filename, in: path, required: true, schema: {type: string}, description: "Item `media` or `thumb` value"}
+      responses:
+        "200":
+          description: The file
+          content:
+            image/*: {schema: {type: string, format: binary}}
+            video/*: {schema: {type: string, format: binary}}
+        "404": {description: Not found or not the owner}
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: mm_session
+      description: Random 256-bit token, HttpOnly, SameSite=Lax. Required only when auth.required is true.
+
+  headers:
+    SessionCookie:
+      description: "mm_session=<token>; HttpOnly; SameSite=Lax; Path=/; Max-Age=session_hours*3600 (default 168 h)"
+      schema: {type: string}
+
+  parameters:
+    UserIdQuery:
+      name: user_id
+      in: query
+      required: false
+      schema: {type: string}
+      description: Used only when login is off (default `demo`); ignored when login is on.
+    ProposalId:
+      name: pid
+      in: path
+      required: true
+      schema: {type: string}
+      description: Proposal id from a propose call
+
+  responses:
+    Error:
+      description: Error with a human-readable reason
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPError"}
+    ValidationError:
+      description: Request body failed validation (FastAPI)
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/HTTPValidationError"}
+    RunFailed:
+      description: The run failed or timed out
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                type: object
+                properties:
+                  message: {type: string}
+                  run_id: {type: string}
+                  status: {type: string}
+    ProposalCreated:
+      description: A pending proposal; nothing is written until it is approved
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ProposalOut"}
+
+  schemas:
+    HTTPError:
+      type: object
+      properties:
+        detail: {type: string}
+      required: [detail]
+    HTTPValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc: {type: array, items: {type: [string, integer]}}
+              msg: {type: string}
+              type: {type: string}
+    Ok:
+      type: object
+      properties: {ok: {type: boolean}}
+      required: [ok]
+    UserId:
+      type: object
+      properties: {user_id: {type: string}}
+      required: [user_id]
+    Credentials:
+      type: object
+      properties:
+        username: {type: string, pattern: "^[A-Za-z0-9._-]{3,32}$"}
+        password: {type: string, minLength: 8, maxLength: 128}
+      required: [username, password]
+
+    Category:
+      type: string
+      enum: [food, fitness, travel, learning, lifestyle, other]
+      description: "store.CATEGORIES. Inputs also accept recipe(s)->food, workout(s)->fitness, place(s)->travel; case-insensitive."
+
+    AskIn:
+      type: object
+      properties:
+        user_id: {type: [string, "null"], description: Ignored when logged in}
+        question: {type: string}
+        conversation_id:
+          type: [string, "null"]
+          pattern: "^c_[0-9a-f]{16}$"
+          description: Set for a follow-up; the agents see the earlier turns of this chat
+      required: [question]
+    AskOut:
+      allOf:
+        - {$ref: "#/components/schemas/Answer"}
+        - type: object
+          properties:
+            run_id: {type: string}
+            trace_id: {type: ["string", "null"], description: OpenTelemetry trace id; null when tracing is off}
+            conversation_id: {type: string}
+            query: {type: string}
+          required: [run_id, conversation_id, query]
+    Answer:
+      type: object
+      description: Output of the agent runner (agent_team.run_agents). The stub runner returns a subset.
+      properties:
+        answer: {type: string, description: Claims joined into one text, or the refusal}
+        citations: {type: array, items: {type: string}, description: Cited item ids (this user's only)}
+        records: {type: array, items: {$ref: "#/components/schemas/Item"}}
+        blocked: {type: ["string", "null"], description: Reason when a guardrail blocked the question or answer}
+        claims: {type: array, items: {$ref: "#/components/schemas/Claim"}}
+        unknowns: {type: array, items: {type: string}}
+        plan: {type: array, items: {type: object}}
+        warnings: {type: array, items: {type: string}}
+        library: {type: object, additionalProperties: {type: integer}, description: Library sources by processing status}
+      required: [answer, citations, records, blocked]
+    Claim:
+      type: object
+      properties:
+        text: {type: string}
+        type: {type: string, enum: [fact, suggestion]}
+        section: {type: ["string", "null"]}
+        citations: {type: array, items: {type: string}, description: Item ids}
+        quotes:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            properties:
+              text: {type: ["string", "null"]}
+              kind: {type: ["string", "null"], examples: [spoken, visible_text, provided_text, frame]}
+              timestamp: {type: ["string", "number", "null"]}
+        verification: {type: ["string", "null"], examples: [exact_source_quote, citation_check_only, suggestion_cited_sources]}
+
+    RunIn:
+      type: object
+      properties:
+        user_id: {type: [string, "null"]}
+        mode: {type: string, default: ask, description: "Only \"ask\" is supported by the runners today"}
+        question: {type: [string, "null"]}
+        case_id: {type: [string, "null"], description: Set by the evaluation harness so traces map to cases}
+        input: {type: object, additionalProperties: true, default: {}}
+    RunOut:
+      type: object
+      properties:
+        run_id: {type: string}
+        case_id: {type: ["string", "null"]}
+        status: {type: string, examples: [ok, blocked, error, timeout]}
+        runner: {type: string, examples: [c1_single_agent, team, c0_workflow, stub]}
+        output: {oneOf: [{$ref: "#/components/schemas/Answer"}, {type: "null"}]}
+        error: {type: ["string", "null"]}
+        latency_ms: {type: number}
+        totals: {type: object, additionalProperties: true, description: Token, cost and tool-call totals from the trace}
+        trace: {type: string, description: "Path of the trace, /runs/{run_id}"}
+      required: [run_id, status, runner, trace]
+    Trace:
+      type: object
+      additionalProperties: true
+      description: Trace v0.1 (docs/trace_format.md). Includes user_id, mode, input, events, tools, output, totals, otel_trace_id.
+      properties:
+        run_id: {type: string}
+        user_id: {type: string}
+        output: {}
+        totals: {type: object}
+        otel_trace_id: {type: ["string", "null"]}
+
+    ChatSummary:
+      type: object
+      properties:
+        id: {type: integer, description: Id of the chat's first turn}
+        query: {type: string, description: The first question}
+        run_id: {type: ["string", "null"]}
+        created_at: {type: string}
+        conversation_id: {type: ["string", "null"]}
+        turns: {type: integer}
+    ChatTurn:
+      allOf:
+        - {$ref: "#/components/schemas/Answer"}
+        - type: object
+          properties:
+            run_id: {type: string}
+            trace_id: {type: ["string", "null"]}
+            query: {type: string}
+            asked_at: {type: string}
+            conversation_id: {type: ["string", "null"]}
+
+    Item:
+      type: object
+      description: One saved record (store._COLS)
+      properties:
+        id: {type: string, examples: [rec1a2b3c4d]}
+        user_id: {type: string}
+        media: {type: string, description: "Stored file name, fetch at /media/{media}"}
+        kind: {type: string, enum: [image, video]}
+        thumb: {type: ["string", "null"]}
+        category: {$ref: "#/components/schemas/Category"}
+        title: {type: string}
+        tags: {type: array, items: {type: string}}
+        text: {type: string, description: The user's own note}
+        fields: {type: object, additionalProperties: true}
+        confidence: {type: ["number", "null"]}
+        created_at: {type: string}
+      required: [id, user_id, media, kind, category, title, tags]
+    Collection:
+      type: object
+      properties:
+        id: {type: string, examples: [col1a2b3c4d]}
+        name: {type: string}
+        count: {type: integer}
+      required: [id, name, count]
+    Extracted:
+      type: object
+      additionalProperties: true
+      properties:
+        status: {type: string, description: "Library status, or agents_off / unavailable"}
+        fields: {type: object, additionalProperties: true, description: Category fields (flat), name -> value}
+        passages:
+          type: array
+          maxItems: 80
+          items:
+            type: object
+            properties:
+              kind: {type: string}
+              text: {type: string}
+              timestamp: {}
+        warnings: {type: array, items: {type: string}}
+    LibraryStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        directory: {type: string}
+        by_status: {type: object, additionalProperties: {type: integer}}
+        problems:
+          type: array
+          items:
+            type: object
+            properties: {source_id: {type: string}, error: {type: ["string", "null"]}}
+        paused: {type: boolean}
+      required: [enabled]
+
+    ProposeIn:
+      type: object
+      properties:
+        user_id: {type: [string, "null"]}
+        filename: {type: string}
+        content_type: {type: string, enum: [image/png, image/jpeg, image/webp, video/mp4, video/webm]}
+        size_bytes: {type: integer, description: "Limits: images 25 MB, videos 100 MB (config guardrails)"}
+        extracted_text: {type: string, default: "", description: OCR/transcript text, scanned for injection}
+        title: {type: string}
+        category: {$ref: "#/components/schemas/Category"}
+      required: [filename, content_type, size_bytes, title, category]
+    CollectIn:
+      type: object
+      properties:
+        user_id: {type: [string, "null"]}
+        name: {type: string, description: Usually the search question}
+        item_ids: {type: array, items: {type: string}, minItems: 1, maxItems: 200}
+      required: [name, item_ids]
+    UpdateIn:
+      type: object
+      description: Send only the fields to change.
+      properties:
+        user_id: {type: [string, "null"]}
+        title: {type: [string, "null"], maxLength: 120}
+        category: {oneOf: [{$ref: "#/components/schemas/Category"}, {type: "null"}], description: Changing it moves the item}
+        tags: {type: [array, "null"], items: {type: string, maxLength: 30}, maxItems: 12}
+        text: {type: [string, "null"], maxLength: 2000}
+    UserOnlyIn:
+      type: object
+      properties:
+        user_id: {type: [string, "null"]}
+    DecisionIn:
+      type: object
+      properties:
+        user_id: {type: [string, "null"]}
+        payload: {type: [object, "null"], additionalProperties: true, description: Only for edit}
+
+    ProposalAction:
+      type: string
+      enum: [library.save, library.update, library.soft_delete, library.collect]
+    ProposalStatus:
+      type: string
+      enum: [pending, approved, rejected, executed]
+    ProposalPayload:
+      type: object
+      additionalProperties: true
+      description: |
+        Server-built. library.save: user_id, media, kind, thumb, original_name, content_type, title,
+        category, then sha256, size_bytes, duration_s after the blob. library.update: user_id, item_id,
+        kind, media, thumb, before{title,category,tags,text}, title, category, tags, text.
+        library.soft_delete: user_id, item_id, title, category, kind, media, thumb.
+        library.collect: user_id, name, item_ids, item_titles, existing.
+    ProposalOut:
+      type: object
+      properties:
+        proposal_id: {type: string}
+        hash: {type: string, description: SHA-256 of the payload; approval binds to it}
+        payload: {$ref: "#/components/schemas/ProposalPayload"}
+        status: {$ref: "#/components/schemas/ProposalStatus"}
+      required: [proposal_id, hash, payload, status]
+    ApproveOut:
+      type: object
+      description: "The written object is under `record` (save, update), `collection` (collect) or `deleted` (soft_delete)."
+      properties:
+        status: {type: string, enum: [saved, updated, deleted]}
+        record: {$ref: "#/components/schemas/Item"}
+        collection: {type: object, additionalProperties: true}
+        deleted: {type: object, properties: {id: {type: string}, deleted: {type: boolean}}}
+        approved_hash: {type: string}
+        signed_by_key: {type: string}
+        run_id: {type: string}
+      required: [status, approved_hash, signed_by_key, run_id]
