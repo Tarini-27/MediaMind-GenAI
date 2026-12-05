@@ -85,8 +85,9 @@ export class ApiService {
     return this.http.post<ProposeResult>('/api/collections/propose', { name, item_ids: itemIds });
   }
 
-  ask(question: string) {
-    return this.http.post<AskResult>('/api/ask', { question });
+  /** A new question, or a follow-up when conversationId is given (the agents then see the earlier turns). */
+  ask(question: string, conversationId?: string | null) {
+    return this.http.post<AskResult>('/api/ask', conversationId ? { question, conversation_id: conversationId } : { question });
   }
 
   approvals() {

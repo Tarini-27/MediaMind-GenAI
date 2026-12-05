@@ -21,7 +21,7 @@ import { CATEGORIES, Store } from '../core/store.service';
           <button class="clear" (click)="store.clearHistory()" title="Delete all chats">Clear</button></div>
         @for (c of store.chats().slice(0, showAll() ? 100 : 8); track c.id) {
           <div class="chat" [class.on]="store.activeChat() === c.id">
-            <button class="open" (click)="store.openChat(c)" [title]="c.query + ' · ' + when(c.created_at)">{{ c.query }}</button>
+            <button class="open" (click)="store.openChat(c)" [title]="c.query + ' · ' + when(c.created_at)">{{ c.query }}@if ((c.turns ?? 1) > 1) {<span class="turns" [title]="c.turns + ' questions in this chat'">{{ c.turns }}</span>}</button>
             <button class="del" (click)="store.deleteChat(c)" aria-label="Delete this chat" title="Delete this chat">✕</button>
           </div>
         }
@@ -58,6 +58,7 @@ import { CATEGORIES, Store } from '../core/store.service';
       background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto; overflow-x: hidden; }
     nav { flex: 1; }
     .chats { display: grid; gap: 1px; }
+    .turns { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); }
     .row2 { display: flex; justify-content: space-between; align-items: center; }
     .clear { border: 0; background: none; color: var(--muted); font-size: 11.5px; cursor: pointer; text-transform: none; letter-spacing: 0; }
     .clear:hover { color: var(--brand); }

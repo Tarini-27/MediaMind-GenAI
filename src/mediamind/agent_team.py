@@ -323,8 +323,14 @@ def run_agents(run: Run, request: dict) -> dict:
         run.event("agents", "no_model_key", note=f"{cfg.llm.api_key_env} not set: the graph returns source excerpts")
 
     final: dict = {}
-    # A fresh thread per run: one question, no carried-over chat history between unrelated searches.
-    for ev in tgraph.run_events(run.run_id, mask_pii(question), ctx, mode=mode, filters={}, save_requested=False):
+    # The agents' thread is the conversation: a follow-up sees the earlier turns (questions, answers, cited sources).
+    # The user id is part of the key, so nobody can continue another user's conversation. No conversation id
+    # (e.g. /runs from the evaluation harness) means a fresh thread per run.
+    conv = str(request.get("conversation_id") or "")
+    thread = f"{uid}:{conv}" if conv else run.run_id
+    if conv:
+        run.event("agents", "conversation", conversation_id=conv)
+    for ev in tgraph.run_events(thread, mask_pii(question), ctx, mode=mode, filters={}, save_requested=False):
         if ev["type"] == "stage":
             run.event("agent", ev["stage"])
         elif ev["type"] == "result":

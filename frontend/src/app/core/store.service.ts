@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
 import { Session } from './session.service';
-import { AskResult, Category, ChatSummary, Collection, Item, ItemChanges, Proposal } from './models';
+import { AskResult, Category, ChatSummary, Collection, Item, ItemChanges, Proposal, Turn } from './models';
 
 export const CATEGORIES: { id: Category; label: string }[] = [
   { id: 'all', label: 'All items' },
@@ -53,7 +53,12 @@ export class Store {
   readonly collections = signal<Collection[]>([]);    // the user's own named collections
   readonly collection = signal<Collection | null>(null);   // set while one is open
   readonly collectionItems = signal<Item[]>([]);
-  readonly answer = signal<AskResult | null>(null);   // set while a search is active
+  readonly answer = signal<AskResult | null>(null);   // the latest answer, set while a search is active
+  /** The conversation on the results page: each question and its answer, oldest first. */
+  readonly turns = signal<Turn[]>([]);
+  readonly conversationId = signal<string | null>(null);
+  /** A follow-up question being answered right now (shown as a bubble until the answer arrives). */
+  readonly pending_q = signal<string | null>(null);
   readonly query = signal('');
   readonly pending = signal<Proposal[]>([]);
   readonly selected = signal<Item | null>(null);      // shown in the detail pane
@@ -111,6 +116,7 @@ export class Store {
   private reset() {
     this.browseItems.set([]); this.countsData.set({}); this.home.set(true); this.browsing.set(false); this.chats.set([]); this.activeChat.set(null); this.collections.set([]); this.collection.set(null); this.collectionItems.set([]);
     this.answer.set(null); this.query.set(''); this.pending.set([]); this.selected.set(null);
+    this.turns.set([]); this.conversationId.set(null); this.pending_q.set(null);
     this.history.set([]); this.focus.set(null); this.category.set('all');
   }
 
@@ -138,9 +144,10 @@ export class Store {
       this.collection.set(null);
       this.home.set(false);
       this.query.set(c.query);
-      this.answer.set(a);
+      this.setTurns((a.turns?.length ? a.turns : [a]).map(t => ({ question: t.query ?? c.query, result: t })));
+      this.conversationId.set(a.conversation_id ?? null);
       this.activeChat.set(c.id);
-      this.selected.set(a.records[0] ?? null);
+      this.selected.set(this.answer()?.records[0] ?? null);
     } catch (e: any) {
       if (e?.status === 410) { this.loading.set(false); return this.search(c.query); }   // trace gone: ask again
       this.notify('Could not open that chat');
@@ -211,7 +218,7 @@ export class Store {
   readonly focus = signal<string | null>(null);
   readonly focused = computed(() => this.pending().find(p => p.id === this.focus()) ?? null);
   /** Close the popup; the proposal stays in the Approvals queue. */
-  later() { this.focus.set(null); }
+  later() { this.focus.set(null); this.batch = []; }
 
   /** True while a delete for this item is waiting in Approvals (so the button isn't pressed twice). */
   deletePending = (id: string) => this.pending().some(p => p.action === 'library.soft_delete' && p.payload.item_id === id);
@@ -242,11 +249,12 @@ export class Store {
   }
 
   /** Propose saving the current search results as a collection named after the question. */
-  async saveResultsAsCollection() {
-    const a = this.answer();
-    if (!a?.records.length) return;
+  /** Save one turn's cited results as a collection named after its question (the latest turn by default). */
+  async saveResultsAsCollection(turn?: Turn) {
+    const t = turn ?? this.turns()[this.turns().length - 1];
+    if (!t?.result.records.length) return;
     try {
-      const r = await firstValueFrom(this.api.proposeCollection(this.query(), a.records.map(r => r.id)));
+      const r = await firstValueFrom(this.api.proposeCollection(t.question, t.result.records.map(r => r.id)));
       await this.loadApprovals();
       this.focus.set(r.proposal_id);
     } catch (e: any) {
@@ -281,6 +289,17 @@ export class Store {
     void this.loadItems();
   }
 
+  private setTurns(t: Turn[]) {
+    this.turns.set(t);
+    this.answer.set(t.length ? t[t.length - 1].result : null);
+  }
+
+  /** Apply a change to the cited items of every turn (after an edit or delete is approved). */
+  private mapRecords(fn: (rs: Item[]) => Item[]) {
+    this.setTurns(this.turns().map(t => ({ ...t, result: { ...t.result, records: fn(t.result.records) } })));
+  }
+
+  /** A new question from the Ask bar: starts a new conversation. */
   async search(q: string) {
     this.query.set(q);
     if (!q.trim()) return this.clearSearch();
@@ -289,9 +308,10 @@ export class Store {
       const a = await firstValueFrom(this.api.ask(q));
       this.home.set(false);
       this.collection.set(null);
-      this.answer.set(a);
+      this.setTurns([{ question: q, result: a }]);
+      this.conversationId.set(a.conversation_id ?? null);
       await this.loadChats();
-      this.activeChat.set(this.chats().find(c => c.run_id === a.run_id)?.id ?? null);
+      this.activeChat.set(this.chats().find(c => c.conversation_id && c.conversation_id === a.conversation_id)?.id ?? null);
       this.selected.set(a.records[0] ?? null);      // best match opens in the detail pane
       void this.loadHistory();
     } catch {
@@ -301,14 +321,36 @@ export class Store {
     }
   }
 
+  /** A follow-up from the box under the results: same conversation, so "the second one" or "what about oats?" work. */
+  async followUp(q: string) {
+    const cid = this.conversationId();
+    if (!q.trim()) return;
+    if (!cid) return this.search(q);
+    this.pending_q.set(q);
+    this.loading.set(true);
+    try {
+      const a = await firstValueFrom(this.api.ask(q, cid));
+      this.setTurns([...this.turns(), { question: q, result: a }]);
+      this.selected.set(a.records[0] ?? this.selected());
+      void this.loadChats();
+    } catch {
+      this.notify('Follow-up failed');
+    } finally {
+      this.pending_q.set(null);
+      this.loading.set(false);
+    }
+  }
+
   clearSearch() {
     this.query.set('');
-    this.answer.set(null);
+    this.setTurns([]);
+    this.conversationId.set(null);
     if (!this.browsing() && !this.collection()) this.home.set(true);
   }
 
   // ---- approvals
-  async upload(file: File, title: string, category: string): Promise<string | null> {
+  /** Propose saving one file. With focus (default) its approval popup opens at once; a batch opens them afterwards. */
+  async upload(file: File, title: string, category: string, focus = true): Promise<{ id?: string; error?: string }> {
     try {
       const p = await firstValueFrom(this.api.propose(file, title || file.name, category));
       try {
@@ -316,14 +358,26 @@ export class Store {
       } finally {
         await this.loadApprovals();   // a refused file is removed from the queue server-side
       }
-      this.focus.set(p.proposal_id);
-      return null;
+      if (focus) this.focus.set(p.proposal_id);
+      return { id: p.proposal_id };
     } catch (e: any) {
-      return e?.error?.detail ?? 'Upload failed';
+      return { error: e?.error?.detail ?? 'Upload failed' };
     }
   }
 
+  /** Several uploads at once: show their approval popups one after another. "Decide later" stops the sequence. */
+  private batch: string[] = [];
+  reviewUploads(ids: string[]) {
+    this.batch = [...ids];
+    this.nextInBatch();
+  }
+  private nextInBatch(done?: string) {
+    this.batch = this.batch.filter(id => id !== done && this.pending().some(p => p.id === id));
+    this.focus.set(this.batch[0] ?? null);
+  }
+
   async approve(p: Proposal) {
+    const batch = this.batch;
     this.later();
     try {
       const res: any = await firstValueFrom(this.api.approve(p.id));
@@ -332,18 +386,17 @@ export class Store {
       if (p.action === 'library.update' && res?.record) {
         const rec: Item = res.record;
         if (this.selected()?.id === rec.id) this.selected.set(rec);
-        const a = this.answer();
-        if (a) this.answer.set({ ...a, records: a.records.map(r => r.id === rec.id ? rec : r) });
+        this.mapRecords(rs => rs.map(r => r.id === rec.id ? rec : r));
       }
       if (p.action === 'library.soft_delete') {
         const gone = p.payload.item_id;
         if (this.selected()?.id === gone) this.selected.set(null);
-        const a = this.answer();
-        if (a) this.answer.set({ ...a, records: a.records.filter(r => r.id !== gone) });
+        this.mapRecords(rs => rs.filter(r => r.id !== gone));
       }
       await Promise.all([this.loadApprovals(), this.loadItems(), this.loadCollections()]);
       const open = this.collection();
       if (open) await this.openCollection(this.collections().find(c => c.id === open.id) ?? open);
+      if (batch.length) { this.batch = batch; this.nextInBatch(p.id); }   // next upload's popup
     } catch (e: any) {
       this.notify(e?.error?.detail ?? 'Approval failed');
       await this.loadApprovals();
@@ -359,10 +412,12 @@ export class Store {
   }
 
   async reject(p: Proposal) {
+    const batch = this.batch;
     if (this.focus() === p.id) this.later();
     await firstValueFrom(this.api.reject(p.id));
     this.notify('Rejected, nothing saved');
     await this.loadApprovals();
+    if (batch.length) { this.batch = batch; this.nextInBatch(p.id); }
   }
 
   notify(msg: string) {

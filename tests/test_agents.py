@@ -232,3 +232,38 @@ def test_default_single_agent_mode_answers_with_citations(lib, monkeypatch):
     assert r["runner"] == "c1_single_agent" and r["status"] == "ok"
     tools = [e for e in trace(r)["events"] if e["type"] == "tool"]
     assert tools and {e["agent"] for e in tools} == {"single"} and all(e["outcome"] == "ok" for e in tools)
+
+
+# ---------------------------------------------------------------- follow-up questions (one conversation)
+def test_follow_up_continues_the_same_conversation(lib):
+    from mediamind.agents import graph as tgraph
+    u = "agents-demo"
+    first = client.post("/ask", json={"user_id": u, "question": "paneer"}).json()
+    cid = first["conversation_id"]
+    assert cid.startswith("c_") and first["query"] == "paneer"
+    second = client.post("/ask", json={"user_id": u, "question": "and the oats?", "conversation_id": cid}).json()
+    assert second["conversation_id"] == cid
+    # the agents' thread for this conversation holds both turns: the follow-up saw the first one
+    state = tgraph.get_graph().get_state({"configurable": {"thread_id": f"{u}:{cid}"}})
+    asked = [h["text"] for h in state.values["history"] if h.get("role") == "user"]
+    assert asked == ["paneer", "and the oats?"]
+    assert any(e["name"] == "conversation" for e in trace(second)["events"])
+    # one chat in the side menu, titled by its first question, with both turns
+    chats = client.get("/chats", params={"user_id": u}).json()
+    mine = [c for c in chats if c["conversation_id"] == cid]
+    assert len(mine) == 1 and mine[0]["query"] == "paneer" and mine[0]["turns"] == 2
+    opened = client.get(f"/chats/{mine[0]['id']}", params={"user_id": u}).json()
+    assert [t["query"] for t in opened["turns"]] == ["paneer", "and the oats?"] and opened["conversation_id"] == cid
+    # deleting the chat removes every turn
+    assert client.delete(f"/chats/{mine[0]['id']}", params={"user_id": u}).status_code == 200
+    assert not [c for c in client.get("/chats", params={"user_id": u}).json() if c["conversation_id"] == cid]
+
+
+def test_a_conversation_belongs_to_its_user(lib):
+    from mediamind.agents import graph as tgraph
+    cid = client.post("/ask", json={"user_id": "agents-demo", "question": "paneer"}).json()["conversation_id"]
+    client.post("/ask", json={"user_id": "other", "question": "what did I ask?", "conversation_id": cid})
+    # the other user's turn went to their own thread; the owner's thread still has one turn
+    own = tgraph.get_graph().get_state({"configurable": {"thread_id": f"agents-demo:{cid}"}}).values["history"]
+    assert [h["text"] for h in own if h.get("role") == "user"] == ["paneer"]
+    assert client.post("/ask", json={"user_id": "agents-demo", "question": "x", "conversation_id": "../etc"}).status_code == 400
