@@ -67,7 +67,7 @@ question starts fresh), sending anything outside the app (no email, web or post 
    Ask bar, 🎤, uploads, approvals          │                                                          │
                                            ├─ control (Role 4): guardrails · tool hooks · signed approval gate
                                            ├─ store: SQLite (items, collections, proposals, chats)  [volume]
-                                           ├─ agent_team.py ─▶ Role 3 LangGraph: supervisor → retriever → writer → verifier
+                                           ├─ agent_team.py ─▶ Role 3 LangGraph: supervisor → single agent (default) or team
                                            │                     tools (via our hooks) ─▶ Role 2 library (search, read)
                                            ├─ Role 2 library: 3 media workers: Whisper · Gemini Flash Lite · CLIP/MiniLM
                                            │                   hybrid index [volume]           ─▶ OpenRouter (models)
@@ -88,7 +88,8 @@ question starts fresh), sending anything outside the app (no email, web or post 
 
 **How a question works:** regex injection check → (optional) classifier → PII masked → Role 3's agents search Role 2's
 library through our tool hooks (permission matrix, budget) → retrieved passages scanned (agents' quarantine +
-classifier) → writer drafts claims → verifier checks citations → our citation check maps cited sources to **your own
+classifier) → claims written and checked (single agent: one agent with the `verify_claims` tool; team: writer →
+verifier) → our citation check maps cited sources to **your own
 items** → the UI shows the photos and videos. Every step is traced.
 
 ---
@@ -176,6 +177,10 @@ are in the config from the first plan but are not used by the integrated app.
   response, every model call (agent, task, reply, tokens) and every tool call (input, outcome, result), then the
   waterfall; click a span for the full JSON. Tables of recent, blocked, guardrail-blocked, slow/failed and
   defences-off runs. Content is PII/secret-scrubbed; `tracing.capture_content: false` keeps numbers only.
+  A default (single-agent) search shows `agent supervisor` (injection check and routing, no model call), then
+  `agent single_agent` with its model calls and tool calls (`search_passages`, `read_sources`, `verify_claims`), then
+  `agent finish`; in team mode the middle is `retriever`, `writer`, `verifier`. The root span's `mediamind.agent_mode`
+  says which.
 - Every run is also written to `data/traces/<run_id>.json` (what Role 1's harness and E2 read).
 - Try it: `docker compose run --rm api python scripts/demo_traffic.py --attack --api http://api:8000 --minutes 3`
   → GuardrailTripped fires on the first block, GuardrailBurst after 5; switching defences off → GuardrailsDisabled fires.

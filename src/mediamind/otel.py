@@ -8,9 +8,11 @@ One trace per run:
     run: <operation>                 root (search, save upload, edit item, delete item, save collection):
                                      operation, detail (question or item id), run_id, status, config, totals
       agent supervisor               one span per agent node, from the previous node's end to its own end
+      agent single_agent             (default mode; the team has retriever, writer, verifier nodes instead)
         llm openai/gpt-4.1-mini      model call: gen_ai.* attributes (model, input/output tokens) + cost
-      agent retriever
         tool search_passages         tool call through the hooks: outcome (ok | blocked:... | error)
+        tool verify_claims
+      agent finish
       guardrail input_injection      every guardrail decision, with blocked=true/false and the reason
 Spans are built after the run from the events already recorded (each has its time and latency), so tracing
 can never slow a run down or break it: any export error is swallowed and logged.
