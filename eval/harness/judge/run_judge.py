@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROMPT_VERSION, load_items, normalise, reference_block, rubric_text  # noqa: E402
+from common import EVAL_DIR, PROMPT_VERSION, load_items, normalise, reference_block, rubric_text  # noqa: E402
 
 DEFAULT_MODEL = "meta-llama/llama-3.3-70b-instruct"
 URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -83,10 +83,12 @@ def main():
     p.add_argument("--model", default=os.environ.get("JUDGE_MODEL", DEFAULT_MODEL))
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--limit", type=int)
+    p.add_argument("--rubric", type=Path, help="rubric file (default docs/JUDGE_RUBRIC.md = judge_v1)")
     args = p.parse_args()
 
     items = load_items(args.items)[: args.limit]
-    rubric = rubric_text()
+    rubric = rubric_text(args.rubric) if args.rubric else rubric_text()
+    prompt_version = PROMPT_VERSION if not args.rubric else "judge_" + args.rubric.stem.lower().replace("judge_rubric_", "")
     if args.dry_run:
         for m in build_messages(items[0], rubric):
             print(f"===== {m['role']} =====\n{m['content']}\n")
@@ -107,7 +109,7 @@ def main():
     n_ok = 0
     with args.out.open("w", encoding="utf-8") as out:
         for it in items:
-            row = {"item_id": it["item_id"], "model": args.model, "prompt_version": PROMPT_VERSION}
+            row = {"item_id": it["item_id"], "model": args.model, "prompt_version": prompt_version}
             started = time.monotonic()
             for attempt in (1, 2):  # one retry on a bad or failed reply
                 try:

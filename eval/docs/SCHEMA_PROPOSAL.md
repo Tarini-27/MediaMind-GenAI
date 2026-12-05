@@ -1,4 +1,4 @@
-# Record schema proposal for Sam (Role 2) — v0.3 draft, 29 Nov 2026
+# Record schema proposal for Sam (Role 2) — v0.4, updated 5 Dec 2026 to the implemented fields
 
 From: Soumya (Role 1). Purpose: one field list per category, so gold records, the extractor and the checkers use the same names.
 Sources: ANNOTATION_GUIDE.md section 4, `main` (app.py SCHEMA), `origin/role4` (db.py `items`, scripts/try_vision.py).
@@ -18,56 +18,25 @@ Add:
 | Key | Type | Why |
 | --- | --- | --- |
 | `evidence` | object | Field path -> evidence (section 3). Needed for the evidence check |
-| `routed_to_review` | bool | Low confidence (< 0.70 in role4 config) goes to the review queue |
 
-`category` values: `fitness`, `recipe`, `travel`, `learning`, `other`, `custom:<template_name>`.
+`category` values: `fitness`, `recipe`, `travel`, `learning`, `other`, `custom:<template_name>`. The user picks it at upload (decided 1 Dec); the system does not classify.
 
 **One media item = one record = one category** (decided 29 Nov). No multi-record items for now.
 
-## 2. Fields per category (R = required, O = optional, null when not shown)
+## 2. Fields per category (as implemented, 5 Dec)
 
-**recipe**
-| Field | Type | R/O | Note |
-| --- | --- | --- | --- |
-| title | string | R | |
-| ingredients | list of {name, quantity, unit} | R | quantity number or text ("a pinch"); unit null if not stated |
-| steps | list of string | R | order matters |
-| servings | int | O | |
-| total_time_min | number | O | minutes |
-| dietary_tags | list of string | O | only if stated (e.g. "vegan") |
+These are the names currently implemented inside `category_fields` (flat, not nested). Gold records and checkers use the same names.
 
-**fitness**
-| Field | Type | R/O | Note |
-| --- | --- | --- | --- |
-| name | string | R | |
-| exercises | list of {name, sets, reps, duration_s} | R | reps or duration_s, whichever is shown |
-| target_muscles | list of string | O | |
-| equipment | list of string | O | |
-| level | string | O | beginner / intermediate / advanced, only if stated |
-| rest_s | number | O | seconds |
+| Category | Fields |
+| --- | --- |
+| food | `dish_name`, `ingredients_list`, `preparation_list`, `equipment_list`, `cooking_time` |
+| fitness | `workout_name`, `exercises_list`, `sets`, `repetitions`, `duration`, `equipment_list` |
+| travel | `destination`, `places_list`, `activities_list`, `transport`, `cost`, `best_time` |
+| learning | `topic`, `concepts_list`, `definitions_list`, `examples_list`, `resources_list` |
+| lifestyle | `subject`, `products_list`, `tips_list`, `routine_list`, `cost` |
+| other | `subject`, `facts_list`, `actions_list`, `entities_list` |
 
-**travel**
-| Field | Type | R/O | Note |
-| --- | --- | --- | --- |
-| place_name | string | R | |
-| city | string | R | null if not shown |
-| country | string | R | null if not shown |
-| attractions | list of string | O | |
-| best_time | string | O | |
-| cost | {amount, currency} | O | only if stated |
-| tips | list of string | O | |
-
-**learning**
-| Field | Type | R/O | Note |
-| --- | --- | --- | --- |
-| subject | string | R | e.g. "statistics" |
-| topic | string | R | e.g. "Bayes' theorem" |
-| key_concepts | list of string | R | |
-| formulas | list of string | O | as written |
-| definitions | list of {term, definition} | O | |
-| source_type | string | O | diagram / notes / slide / formula_sheet |
-
-**other**: no fields. Only `title`, `text` (OCR/transcript) and a short caption in `fields.caption`.
+All sources also have common fields such as `title`, `summary`, and evidence passages. Recipes additionally retain structured `ingredients` and `steps`.
 
 **custom:<name>**: fields come from the user's template; template marks which are required.
 
@@ -90,11 +59,10 @@ Add:
 | Topic | main | role4 | This proposal |
 | --- | --- | --- | --- |
 | Categories | food, travel, fitness, learning, lifestyle, other | recipe, workout, place, learning, other, custom | fitness, recipe, travel, learning, other, custom |
-| Fields | recipe-only (ingredients name+quantity as text, steps, oven) + general key_points | loose: recipe, workout exercises+level, place+highlights, learning topic+key_points | section 2 |
+| Fields | recipe-only (ingredients name+quantity as text, steps, oven) + general key_points | loose: recipe, workout exercises+level, place+highlights, learning topic+key_points | section 2 (implemented `category_fields`) |
 | Units | quantity is one string ("200 g") | not defined | separate quantity and unit |
 | Evidence | list E1..En {quote, timestamp "MM:SS", kind spoken/visible_text/visual}, fields point by id | none yet | per-field map, span only (no timestamps for now), source ocr/speech/frame_caption |
 | Records per media | one | one | one (agreed) |
-| Review queue | no | threshold in config, not wired | `routed_to_review` |
 
 Note: main's evidence list (E1, E2 ... with ids) also works for scoring if Sam prefers it. Then only need: `kind` mapped to ocr/speech/frame_caption. Timestamps are ignored for now.
 

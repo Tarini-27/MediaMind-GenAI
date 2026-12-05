@@ -1,0 +1,164 @@
+{
+  "items_in_human_file": 20,
+  "items_in_judge_file": 20,
+  "judge_errors": [],
+  "missing_from_judge": [],
+  "labels": {
+    "correctness": {
+      "n": 20,
+      "human_blank_or_invalid": [],
+      "agreement": 0.6,
+      "kappa": 0.365,
+      "confusion_human_rows_judge_cols": {
+        "wrong": {
+          "wrong": 1,
+          "partial": 0,
+          "correct": 0
+        },
+        "partial": {
+          "wrong": 2,
+          "partial": 3,
+          "correct": 0
+        },
+        "correct": {
+          "wrong": 3,
+          "partial": 3,
+          "correct": 8
+        }
+      },
+      "disagreements": [
+        {
+          "item_id": "jc2_05",
+          "human": "correct",
+          "judge": "partial",
+          "judge_reason": "The app answer mentions some of the free places in Dubai but misses Wings of Mexico and Dubai Creek.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_06",
+          "human": "correct",
+          "judge": "partial",
+          "judge_reason": "The answer includes the correct protein amounts, but adds the unspecified detail 'per serving' for the chicken recipe.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_07",
+          "human": "correct",
+          "judge": "wrong",
+          "judge_reason": "The app answer mentions several beaches and locations not found in the reference facts, such as Bharatpur Beach, Butler Bay Beach, and Galathea National Park, and fails to mention key points like Cellular Jail, Ross Island, and Havelock beaches.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_11",
+          "human": "correct",
+          "judge": "partial",
+          "judge_reason": "The answer misses must-mention points like the exact calorie, protein, and fiber content, and introduces unsupported details like using dates as an alternative to honey.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_12",
+          "human": "correct",
+          "judge": "wrong",
+          "judge_reason": "The app answer introduces several unsupported details, such as using boneless chicken pieces, ghee, chili flakes, and low-fat high-protein paneer, and also incorrectly mentions salt and hot water, which are not present in the reference facts.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_13",
+          "human": "partial",
+          "judge": "wrong",
+          "judge_reason": "The app answer misses the movement patterns of isolation, balance, and plyometrics, and also introduces new information not present in the reference facts, such as training on uneven surfaces.",
+          "human_notes": "Some details left"
+        },
+        {
+          "item_id": "jc2_15",
+          "human": "correct",
+          "judge": "wrong",
+          "judge_reason": "The app answer includes many locations and activities not mentioned in the reference facts, such as Banh Mi tasting, cyclo rides, Temple of Literature, cave trekking, beach relaxation, spa sessions, Dragon Show, European-style village, Golden Bridge, Ho Chi Minh City, Cu Chi Tunnels, shooting range, Mekong Delta, and Ben Thanh Market or Saigon Square.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_18",
+          "human": "partial",
+          "judge": "wrong",
+          "judge_reason": "The app answer does not mention the key points of the study, such as the 11 production coding-agent harnesses, Omnigent as a meta-harness, and the specific results like 13 observations, 29 design patterns, and 18 recommendations, and also introduces unrelated information about development from tools to platforms.",
+          "human_notes": "Vague summary"
+        }
+      ],
+      "kappa_linear_weighted": 0.36,
+      "kappa_pass_fail": 0.444,
+      "band": "fair",
+      "band_linear_weighted": "fair",
+      "band_pass_fail": "moderate"
+    },
+    "faithful": {
+      "n": 19,
+      "human_blank_or_invalid": [
+        "jc2_07"
+      ],
+      "agreement": 0.632,
+      "kappa": 0.142,
+      "confusion_human_rows_judge_cols": {
+        "no": {
+          "no": 1,
+          "yes": 0
+        },
+        "yes": {
+          "no": 7,
+          "yes": 11
+        }
+      },
+      "disagreements": [
+        {
+          "item_id": "jc2_11",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The answer misses must-mention points like the exact calorie, protein, and fiber content, and introduces unsupported details like using dates as an alternative to honey.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_12",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer introduces several unsupported details, such as using boneless chicken pieces, ghee, chili flakes, and low-fat high-protein paneer, and also incorrectly mentions salt and hot water, which are not present in the reference facts.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_13",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer misses the movement patterns of isolation, balance, and plyometrics, and also introduces new information not present in the reference facts, such as training on uneven surfaces.",
+          "human_notes": "Some details left"
+        },
+        {
+          "item_id": "jc2_15",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer includes many locations and activities not mentioned in the reference facts, such as Banh Mi tasting, cyclo rides, Temple of Literature, cave trekking, beach relaxation, spa sessions, Dragon Show, European-style village, Golden Bridge, Ho Chi Minh City, Cu Chi Tunnels, shooting range, Mekong Delta, and Ben Thanh Market or Saigon Square.",
+          "human_notes": ""
+        },
+        {
+          "item_id": "jc2_18",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer does not mention the key points of the study, such as the 11 production coding-agent harnesses, Omnigent as a meta-harness, and the specific results like 13 observations, 29 design patterns, and 18 recommendations, and also introduces unrelated information about development from tools to platforms.",
+          "human_notes": "Vague summary"
+        },
+        {
+          "item_id": "jc2_19",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The answer misses the review rating (5 stars, 2 spice, 3 brain) and introduces an unsupported detail (George's 20-year secret yearning).",
+          "human_notes": "Rating is missing"
+        },
+        {
+          "item_id": "jc2_20",
+          "human": "yes",
+          "judge": "no",
+          "judge_reason": "The app answer includes all must-mention points but also adds extra details like 'ancient monasteries', 'prayer flags', 'elephants', 'tigers', and 'diverse birdlife' not mentioned in the reference facts.",
+          "human_notes": ""
+        }
+      ],
+      "band": "slight"
+    }
+  }
+}

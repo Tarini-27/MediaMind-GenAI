@@ -41,6 +41,9 @@ def reference_block(item):
     if item.get("must_mention"):
         out.append("Must-mention points:\n" + "\n".join(f"  - {p}" for p in item["must_mention"]))
     out.append("Reference facts (what the saved media says):\n" + "\n".join(f"  - {f}" for f in item.get("reference_facts", [])))
+    if item.get("source_text"):   # v2 items: machine-made text from the saved media (transcript, OCR, frames)
+        out.append("Source text (from the saved media, machine-made, may contain recognition errors):\n"
+                   + "\n".join(f"  [{s['media_id']}] {s['text']}" for s in item["source_text"]))
     return "\n".join(out)
 
 

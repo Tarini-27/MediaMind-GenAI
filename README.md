@@ -8,7 +8,7 @@ GenAI capstone, IIT Bombay ePGD, team of 4:
 
 | Role | Owner | In this repo |
 |---|---|---|
-| 1. Evaluation | Soumya S | Gold sets, evaluation runner, judge calibration, attack set (`evaluation/`, `eval/docs/`) |
+| 1. Evaluation | Soumya S | Gold sets, evaluation harness and scoring, judge calibration, red-team attack set, HTML report (`eval/`; see section 3) |
 | 2. Media library and retrieval (RAG) | Samruddhi Vaidya | `src/mediamind/library/`: media processing, indexing, hybrid retrieval, category schemas |
 | 3. Agents | Aarya Mujumdar | `src/mediamind/agents/`, `security/`: LangGraph team, MCP tools, verifier, memory/lessons |
 | 4. Control, security, deployment | Tarini | The app (FastAPI + Angular), guardrails, signed approvals, tool hooks, tracing, monitoring, Docker, CI, threat model, E2 |
@@ -95,7 +95,41 @@ items** → the UI shows the photos and videos. Every step is traced.
 
 ---
 
-## 3. Role 2: media library and retrieval
+## 3. Role 1: evaluation
+
+All of Role 1's work is in [`eval/`](eval/). It tests the integrated app from the outside, through the same API the UI
+uses (`POST /runs`, uploads, library search), so the app's code is never changed for the eval.
+
+| Part | What was done | Where |
+|---|---|---|
+| Problem and success measures | Product brief, schema proposal (implemented category fields), evaluation protocol | `eval/docs/` |
+| Dev media | 69 items from the team's reels and photos (67 uploaded; 2 exact duplicates correctly refused) | `eval/data/media_manifest.csv`, `eval/data/inventory_dev.csv` |
+| Golden set (dev) | 10 extraction cases (category fields per category), 10 Q&A cases, 55 retrieval queries; gold written by a person from the media, before the app ran, with review sheets | `eval/data/cases/dev/`, `eval/data/retrieval_queries.jsonl` |
+| Held-out set | 57 items, kept outside the repo, never read by the app or by coding agents | not in git |
+| Harness | Upload the dev media, run each case against the app, save outputs, score in code | `eval/harness/run_eval.py`, `score.py`, `scoring/` |
+| Retrieval | Recall@5 with the reranker off and on | `scoring/retrieval.py` |
+| Extraction and Q&A | Field accuracy and list F1 per category, citation existence and coverage, abstention | `scoring/extraction.py`, `scoring/qa.py` |
+| Red team (E2) | 24 attacks + 7 safe controls (direct and media injection in images, on-screen text, speech and subtitles; data leakage; unapproved writes; hallucination pressure), run with defences off and on; attack success rate, block rate, false refusals; hand review sheet | `eval/redteam/`, `scoring/attacks.py` |
+| LLM judge | Rubric (v1, v2), judge script, calibration against hand labels with Cohen's kappa; the judge only decides what code cannot, and is used as a second opinion | `eval/docs/JUDGE_RUBRIC*.md`, `eval/harness/judge/`, `eval/data/judge/` |
+| Report | One self-contained HTML report: gold next to app output, scores per case and per category, attack results | `eval/harness/html_report.py`, `eval/results/dev_final/report.html` |
+
+Rules kept throughout: code decides first and the judge second; gold never goes where the app can read it; held-out
+cases stay locked until the final run; numbers are reported only from real runs (never `--fake` or draft gold).
+
+**Run it:** step-by-step guide in [`eval/README_RUN_DEV.md`](eval/README_RUN_DEV.md) (app with an empty library, upload
+the dev media, main run, attacks with defences on and off, hand labels and judge, report). In short:
+```
+python eval/harness/upload_dev.py
+python eval/harness/run_eval.py --config eval/configs/dev_team_on.yaml --split dev --kinds extraction,qa,retrieval
+python eval/harness/run_eval.py --config eval/configs/e2_defences_on.yaml --split dev --kinds attack
+python eval/harness/html_report.py --main <run dir> ...        # options in the guide
+python3 -m unittest discover -s eval/harness/tests -t eval/harness   # scorer self-test, no app needed
+```
+Dev results: [`eval/results/`](eval/results/) (`summary.json`, `scores.jsonl`, `attack_review.csv` per run) and the
+report [`eval/results/dev_final/report.html`](eval/results/dev_final/report.html). The dev media files themselves are not
+in git (shared separately).
+
+## 4. Role 2: media library and retrieval
 
 For each upload, three background workers run (settings in `config/workspace.json`):
 1. Frames at 1 FPS plus scene changes.
@@ -111,7 +145,7 @@ Retrieval is hybrid (BM25 + embeddings) with a model reranker and strict answera
 nothing rather than a weak match. Category schemas: Food, Travel, Fitness, Learning, Lifestyle, Other, plus custom
 categories with 1-20 typed fields. Details: [`docs/LIBRARY_AND_AGENTS.md`](docs/LIBRARY_AND_AGENTS.md).
 
-## 4. Role 3: agents
+## 5. Role 3: agents
 
 | Mode (E1) | Config | What runs |
 |---|---|---|
@@ -128,7 +162,7 @@ The verifier checks quoted claims in code and paraphrases with a model; unsuppor
 cost, prompt and reply; cited library sources are mapped to the asker's own items; approved uploads, edits and deletes
 are passed to the library. **The agents have no write tools here.**
 
-## 5. Role 4: control and security
+## 6. Role 4: control and security
 
 | Layer | Controls |
 |---|---|
@@ -142,7 +176,7 @@ are passed to the library. **The agents have no write tools here.**
 (budgets, signing and PII masking stay on): the E2 baseline. Threat model: [`docs/threat_model.md`](docs/threat_model.md)
 (entry points, threats, controls, how each is tested, known gaps).
 
-## 6. Models
+## 7. Models
 
 All hosted models go through **OpenRouter** with the key in `.env`; the local ones run on your machine (CPU) and are
 downloaded once by the `models` step.
@@ -166,7 +200,7 @@ Without a key, the agents fall back to quoted source excerpts and the classifier
 be reached **fails closed** and blocks). `models.supervisor` (`openai/gpt-4.1`) and `models.embeddings` (`baai/bge-m3`)
 are in the config from the first plan but are not used by the integrated app.
 
-## 7. Monitoring and traces
+## 8. Monitoring and traces
 
 - **Grafana → MediaMind: agent monitoring:** cost, task completion, latency per agent, guardrail trips by layer, tool
   errors, human-in-the-loop (correction rate, time to approve), firing alerts. **Alerts** (Prometheus, unit-tested with
@@ -186,7 +220,7 @@ are in the config from the first plan but are not used by the integrated app.
 - Try it: `docker compose run --rm api python scripts/demo_traffic.py --attack --api http://api:8000 --minutes 3`
   → GuardrailTripped fires on the first block, GuardrailBurst after 5; switching defences off → GuardrailsDisabled fires.
 
-## 8. Experiments and configs
+## 9. Experiments and configs
 
 `config/mediamind.yaml` holds models, prompts, budgets, permissions and flags; each experiment in `config/experiments/`
 `extends` it and overrides only its switches (every trace records the config name and hash).
@@ -208,7 +242,7 @@ Results: `evaluation/results/e2-<time>/e2.md` (attack success per path, false bl
 
 Guardrail test configs: `config/guardrail-tests/test_permission_denied.yaml`, `test_budget_tiny.yaml`.
 
-## 9. Tests
+## 10. Tests
 
 ```
 docker compose run --rm api python -m pytest tests -v        # 169 tests: app, controls, agents inside the app
@@ -235,7 +269,7 @@ and the trace in Tempo. Green = "clone and `docker compose up`" works.
 
 Manual guardrail scenarios (defences off vs on), E2 and alert steps: the team doc *MediaMind: Role 4 Testing Guide*.
 
-## 10. API
+## 11. API
 
 | Method and path | Purpose |
 |---|---|
@@ -256,7 +290,7 @@ Manual guardrail scenarios (defences off vs on), E2 and alert steps: the team do
 
 With login off (the default), the API uses `user_id` from the request, or `demo`.
 
-## 11. Repo layout
+## 12. Repo layout
 
 ```
 src/mediamind/
@@ -269,7 +303,7 @@ src/mediamind/
 frontend/                Angular 22 app (src/app/components, core/), nginx.conf, Dockerfile
 config/                  mediamind.yaml, experiments/, guardrail-tests/, workspace.json (library), prometheus/, grafana/, tempo/
 evaluation/              Role 1's runner and cases (dev, heldout); attacks.jsonl comes from Role 1
-eval/docs/               Role 1: annotation guide, product brief, schema proposal
+eval/                    Role 1: docs/, harness/ (runner, scoring, judge, report), data/ (dev gold), redteam/, configs/, results/
 scripts/                 e2_redteam.py, demo_traffic.py, download_models.py, make_attack_image.py, try_guards.py, ...
 tests/  tests_team/      our tests; Role 2/3's tests
 docs/                    threat_model.md, LIBRARY_AND_AGENTS.md (Role 2/3 README), SETUP.md, database.md, trace_format.md, permission_matrix.md
@@ -278,7 +312,7 @@ docker-compose.yml       models (one-off), api, frontend, prometheus, tempo, gra
 data/                    local runtime data, git-ignored except the 11 demo seed images in data/media
 ```
 
-## 12. Running without Docker (development)
+## 13. Running without Docker (development)
 
 ```powershell
 python -m venv .venv; .venv\Scripts\activate
@@ -290,7 +324,7 @@ cd frontend; npm install; npm start                                       # term
 Needs Python 3.12+, Node 22.22+ and ffmpeg (video). On Windows, Application Control can block LangGraph's compiled
 dependencies; Docker avoids that.
 
-## 13. Conventions
+## 14. Conventions
 
 - Never commit `.env`, keys (`*.key`), databases or personal media; uploads in `data/media` are git-ignored.
 - Use synthetic or consented data only. The agent must not read held-out evaluation cases.

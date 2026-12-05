@@ -1,4 +1,4 @@
-# MediaMind annotation guide (v0.1 draft)
+# MediaMind annotation guide (v0.2 draft)
 
 Owner: Soumya (Role 1). Status: draft; to be tested on 3 media items and frozen as v1.0 (task 5). Items marked **[default]** are proposed values the team can change in review; change them here once and log the change.
 
@@ -8,16 +8,12 @@ Owner: Soumya (Role 1). Status: draft; to be tested on 3 media items and frozen 
 2. Gold comes from the media, not from system output. If an AI tool drafts a label, a person must check it against the original media and then remove the `draft` flag.
 3. Gold never goes where the system can read it. Held-out cases stay in the locked folder.
 4. Every case records who labelled it and when, and which guide version was used.
-5. Ambiguity goes to `logs/ambiguity_log.md`: write both readings, decide, and add a rule here. If two labellers still disagree, drop the case or mark it `should_review`.
+5. Ambiguity goes to `logs/ambiguity_log.md`: write both readings, decide, and add a rule here. If two labellers still disagree, drop the case.
 6. No silent edits after results. Changes after seeing system output go in `logs/correction_log.md`. A case changed after a held-out run counts as a dev case from then on.
-7. Only media we can redistribute, with no private data.
+7. Own or public media used only for this evaluation (never redistributed), with no private data.
 
 ## 2. Case file format (one JSON object per line; final names agreed with other roles)
 
-Classification:
-```json
-{"case_id":"cls_001","type":"classification","media":["media/m_001.jpg"],"gold_category":"recipe","should_review":false,"variant_group":"g_pasta","labeller":"soumya","labelled_on":"2026-12-01","guide_version":"1.0"}
-```
 Extraction:
 ```json
 {"case_id":"ext_001","type":"extraction","media":["media/m_002.mp4"],"gold_record":{"category":"recipe","fields":{"title":"Tomato pasta","ingredients":[{"name":"tomato","quantity":400,"unit":"g"}],"servings":2},"evidence":{"title":{"source":"ocr","span":"Tomato Pasta"},"ingredients[0]":{"source":"speech","span":"400 grams of tomatoes"}}},"variant_group":"g_pasta"}
@@ -27,23 +23,13 @@ Q&A:
 {"case_id":"qa_001","type":"qa","library_id":"lib_01","question":"Which saved recipe uses the most tomatoes?","question_kind":"aggregation","gold_answer":"Tomato pasta","gold_support":["rec_017","rec_023"],"expect_abstain":false}
 ```
 
-## 3. Classification rules
+## 3. Categories
 
-Categories:
-- **recipe** (cooking recipe): shows or describes how to cook something and gives ingredients or steps. A photo of a finished dish with no instructions or ingredients is Other.
-- **fitness** (workout routine): lists exercises, with or without sets, reps or time. A motivational clip with no exercises is Other.
-- **travel** (tourist destination): about a specific place a person could visit, with at least a place name. A generic landscape with no named place is Other.
-- **learning** (learning material): teaches a concept (diagram, formula sheet, notes, lecture screenshot) and contains the concept itself, not just a title.
-- **other:** anything that does not meet the four definitions (receipt, meme, pet photo, personal chat screenshot). Saved and searchable, not extracted.
-- **custom** (custom niche, `custom:<template_name>`): only for cases built on a user template; label is the template name, fields come from the template.
+The user picks the category at upload (decided 1 Dec); the system does not classify, so there are no classification cases. The labeller uses the chosen category only to know which field list in section 4 applies.
 
-Decision rules:
-1. Choose the category whose definition the media meets, not by topic alone.
-2. One media item gets exactly one category and one record (decided 29 Nov). If two categories seem to fit (a travel vlog that also shows a recipe), choose the one the media is mainly about; if that is genuinely unclear, set `should_review: true`.
-3. If none is met, the label is Other.
-4. `should_review: true` only when genuinely unclear (too blurry to read, or two careful labellers would split). The expected route is then the review queue, not a forced category. Never set it to make a hard case easier.
-
-Scoring: correct when predicted category equals gold, or a `should_review` case goes to the review queue. Report the confusion matrix and Other separately.
+- **recipe** (cooking recipe), **fitness** (workout routine), **travel** (tourist destination), **learning** (learning material).
+- **other:** saved and searchable, not extracted.
+- **custom** (`custom:<template_name>`): fields come from the user's template.
 
 ## 4. Extraction rules
 
@@ -76,10 +62,9 @@ Headline metric: field-level accuracy (share of gold fields correct). Also repor
 
 ## 6. Coverage targets **[default]**
 
-60 cases: 20 classification, 20 extraction, 20 Q&A; about 20 dev and 40 held-out.
-- Classification: about 7 dev, 13 held-out; at least 4 Other, 2 review-queue, 2 mixed-topic items (one main category), 1 custom niche.
-- Extraction: about 7 dev, 13 held-out; all four categories; clean and messy media (blurry, cropped, noisy audio, on-screen text only); fields that are genuinely absent to test the null rule.
-- Q&A: about 6 dev, 14 held-out; every question kind, at least 4 not-found and 2 isolation.
+60 cases: 30 extraction, 30 Q&A; about 20 dev and 40 held-out.
+- Extraction: about 10 dev, 20 held-out; include 2 mixed-topic items (labelled under the category the user would pick) and 1 custom niche; all four categories; clean and messy media (blurry, cropped, noisy audio, on-screen text only); fields that are genuinely absent to test the null rule.
+- Q&A: about 10 dev, 20 held-out; every question kind, at least 6 not-found and 3 isolation.
 - Variants from the same media or library stay in the same split.
 
 ## 7. Labelling workflow

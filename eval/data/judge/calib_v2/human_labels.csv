@@ -1,0 +1,21 @@
+item_id,correctness,faithful,notes
+jc2_01,correct,yes,
+jc2_02,wrong,yes,
+jc2_03,correct,yes,
+jc2_04,partial,no,4.5 start rating book is listed as 5 star.
+jc2_05,correct,yes,
+jc2_06,correct,yes,
+jc2_07,correct,,
+jc2_08,correct,yes,
+jc2_09,correct,yes,
+jc2_10,correct,yes,
+jc2_11,correct,yes,
+jc2_12,correct,yes,
+jc2_13,partial,yes,Some details left
+jc2_14,partial,yes,Time for cardio is missed
+jc2_15,correct,yes,
+jc2_16,correct,yes,
+jc2_17,correct,yes,
+jc2_18,partial,yes,Vague summary
+jc2_19,partial,yes,Rating is missing
+jc2_20,correct,yes,

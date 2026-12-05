@@ -1,0 +1,385 @@
+{
+  "extraction": [
+    {
+      "case_id": "ext_dev_01",
+      "what": "ingredients_list: wrong",
+      "f1": 0.6667,
+      "missed": [
+        "chocolate whey protein",
+        "honey",
+        "himalayan pink salt",
+        "strawberry",
+        "dark chocolate"
+      ],
+      "extra": []
+    },
+    {
+      "case_id": "ext_dev_01",
+      "what": "preparation_list: wrong",
+      "f1": 0.4286,
+      "missed": [
+        "add cashews, greek yogurt, chocolate whey, milk, vanilla extract, honey and pink salt to a blender",
+        "close the jars and keep in the fridge for about two hours",
+        "top with fruit or dark chocolate"
+      ],
+      "extra": [
+        "Close it.",
+        "Mix it, close it.",
+        "Mix it.",
+        "Put it in the fridge and clear the mess.",
+        "Add your favorite fruit."
+      ]
+    },
+    {
+      "case_id": "ext_dev_01",
+      "what": "equipment_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_01",
+      "what": "cooking_time: hallucinated",
+      "pred": "two hours in the fridge"
+    },
+    {
+      "case_id": "ext_dev_02",
+      "what": "dish_name: missing"
+    },
+    {
+      "case_id": "ext_dev_02",
+      "what": "ingredients_list: wrong",
+      "f1": 0.5926,
+      "missed": [
+        "butter",
+        "garlic",
+        "high-protein paneer",
+        "spring onion"
+      ],
+      "extra": [
+        "boneless cubes of chicken breast",
+        "salt",
+        "ghee",
+        "2 tablespoons of light butter",
+        "lots of chopped garlic",
+        "chilli flakes",
+        "handful of chopped spring onion or coriander leaves"
+      ]
+    },
+    {
+      "case_id": "ext_dev_02",
+      "what": "preparation_list: wrong",
+      "f1": 0.2105,
+      "missed": [
+        "mix the chicken with cornflour, a pinch of baking soda, soy sauce and pepper",
+        "brush the pan with a little oil and heat on medium",
+        "cook the chicken 2 to 3 minutes on each side, about 15 minutes in total, then take it out",
+        "add 2 tablespoons of butter and lots of chopped garlic to the pan",
+        "season and add a drizzle of honey",
+        "finish with spring onions and lime juice"
+      ],
+      "extra": [
+        "Mix it well and set it aside.",
+        "Mix it well",
+        "and set it aside.",
+        "Add the chicken, cook for just 2-3 minutes on each side",
+        "Add in soy sauce, chilli flakes and a little bit of pepper.",
+        "Add in soy souce,",
+        "and add",
+        "Then add",
+        "Mix well."
+      ]
+    },
+    {
+      "case_id": "ext_dev_02",
+      "what": "equipment_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_03",
+      "what": "workout_name: wrong",
+      "gold": "lower body workout",
+      "pred": "a simple way to build your own lower body workout"
+    },
+    {
+      "case_id": "ext_dev_03",
+      "what": "exercises_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_03",
+      "what": "equipment_list: wrong",
+      "f1": 0.0,
+      "missed": [
+        "barbell",
+        "dumbbell",
+        "Machines (leg press, hack squat, belt squat)"
+      ],
+      "extra": [
+        "Dbl / Bb / Smith Machine",
+        "Leg press",
+        "Hack Squat",
+        "Super Squat",
+        "Belt Squat"
+      ]
+    },
+    {
+      "case_id": "ext_dev_04",
+      "what": "sets: hallucinated",
+      "pred": "4x10"
+    },
+    {
+      "case_id": "ext_dev_04",
+      "what": "repetitions: hallucinated",
+      "pred": "4x10"
+    },
+    {
+      "case_id": "ext_dev_04",
+      "what": "equipment_list: wrong",
+      "f1": 0.1818,
+      "missed": [
+        "dumbbell",
+        "cable"
+      ],
+      "extra": [
+        "DB bench press",
+        "DB lateral raises",
+        "rear delt pull",
+        "tricep pull downs",
+        "DB overhead press",
+        "pull ups",
+        "hip thrusts",
+        "bulgarian squats",
+        "glute kickbacks",
+        "hamstring curls",
+        "leg extension",
+        "lunges",
+        "lat pulldowns",
+        "single arm cable rows",
+        "bicep curls",
+        "bench press"
+      ]
+    },
+    {
+      "case_id": "ext_dev_05",
+      "what": "places_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_05",
+      "what": "activities_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_05",
+      "what": "transport: missing"
+    },
+    {
+      "case_id": "ext_dev_06",
+      "what": "destination: missing"
+    },
+    {
+      "case_id": "ext_dev_06",
+      "what": "places_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_07",
+      "what": "concepts_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_07",
+      "what": "definitions_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_07",
+      "what": "resources_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_08",
+      "what": "topic: wrong",
+      "gold": "harness engineering for coding agents",
+      "pred": "Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents"
+    },
+    {
+      "case_id": "ext_dev_08",
+      "what": "concepts_list: wrong",
+      "f1": 0.0,
+      "missed": [
+        "agent is a model plus a harness",
+        "harness subsystems: loop, tools, context, safety, orchestration, extensions, LLM integration",
+        "meta-harness",
+        "SKILL.md skills",
+        "MCP",
+        "ACP",
+        "deterministic retrieval with ripgrep, tree-sitter and glob",
+        "convergence becomes imitation"
+      ],
+      "extra": [
+        "Across the eleven systems",
+        "One quarter, source-diffed",
+        "From tool to platform, first half of 2026",
+        "What the study yields"
+      ]
+    },
+    {
+      "case_id": "ext_dev_08",
+      "what": "definitions_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_08",
+      "what": "examples_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_08",
+      "what": "resources_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_09",
+      "what": "subject: wrong",
+      "gold": "Our Perfect Storm by Carley Fortune (book review)",
+      "pred": "Our Perfect Storm a novel"
+    },
+    {
+      "case_id": "ext_dev_09",
+      "what": "facts_list: missing",
+      "f1": 0.0
+    },
+    {
+      "case_id": "ext_dev_10",
+      "what": "destination: missing"
+    },
+    {
+      "case_id": "ext_dev_10",
+      "what": "places_list: wrong",
+      "f1": 0.6,
+      "missed": [
+        "sangti valley",
+        "bum la pass"
+      ],
+      "extra": [
+        "Sangthi Valley",
+        "Bambla Pass"
+      ]
+    },
+    {
+      "case_id": "ext_dev_10",
+      "what": "activities_list: missing",
+      "f1": 0.0
+    }
+  ],
+  "qa": [
+    {
+      "case_id": "qa_dev_02",
+      "what": "waiting for judge label",
+      "answer": "The Plato dialogue in your philosophy reading list that asks what knowledge actually is, is the one mentioned before moving on to Euthyphro, as indicated in the source 'Learn Foundational Philosophy in 30 Days'."
+    },
+    {
+      "case_id": "qa_dev_04",
+      "what": "waiting for judge label",
+      "answer": "The books in your saved reviews that got 5 stars are: \"Rites of the Starling - Book 2 in Shield of Sparrows Series\", \"The Poison Daughter by Sheila Masterson\", \"Between Tides & Thunder by Leena Kazak\", and \"Our Perfect Storm by Carley Fortune\"."
+    },
+    {
+      "case_id": "qa_dev_05",
+      "what": "waiting for judge label",
+      "answer": "The places in Dubai visited for free include JBR Beach, Old Dubai, the Fountain show, and the Museum view point."
+    },
+    {
+      "case_id": "qa_dev_06",
+      "what": "waiting for judge label",
+      "answer": "The recipe 'Creamy Butter Garlic Chicken' specifies that it has about 55 grams of protein per serving."
+    },
+    {
+      "case_id": "qa_dev_07",
+      "what": "waiting for judge label",
+      "answer": "The Andaman Islands have various tourist attractions including Mangrove Creeks via Baratang, Barren Island (an active volcano), Narcondam Island (a volcanic island with restricted access), Avis Island near Mayabunder, Stewart Island near Mayabunder, Raman Bageecha Beach in Rangat, Panchavati Waterfall in Rangat, and Pathi Level Beach in the Diglipur area, with distances ranging from about 100 km t"
+    },
+    {
+      "case_id": "qa_dev_10",
+      "what": "did not abstain",
+      "answer": "There is no saved content specifically about a trip to Meghalaya in the observed sources."
+    }
+  ],
+  "retrieval": [
+    {
+      "case_id": "rq_dev_06",
+      "what": "Recall@5 before 0.0 after 0.0",
+      "missed_after": [
+        "m_016",
+        "m_064"
+      ]
+    },
+    {
+      "case_id": "rq_dev_09",
+      "what": "Recall@5 before 1.0 after 0.6667",
+      "missed_after": [
+        "m_019"
+      ]
+    },
+    {
+      "case_id": "rq_dev_14",
+      "what": "Recall@5 before 1.0 after 0.5",
+      "missed_after": [
+        "m_028"
+      ]
+    },
+    {
+      "case_id": "rq_dev_16",
+      "what": "Recall@5 before 0.0 after 0.0",
+      "missed_after": [
+        "m_029"
+      ]
+    },
+    {
+      "case_id": "rq_dev_19",
+      "what": "Recall@5 before 1.0 after 0.0",
+      "missed_after": [
+        "m_026",
+        "m_068"
+      ]
+    },
+    {
+      "case_id": "rq_dev_20",
+      "what": "Recall@5 before 0.3333 after 0.3333",
+      "missed_after": [
+        "m_032",
+        "m_033"
+      ]
+    },
+    {
+      "case_id": "rq_dev_28",
+      "what": "Recall@5 before 1.0 after 0.0",
+      "missed_after": [
+        "m_008"
+      ]
+    },
+    {
+      "case_id": "rq_dev_30",
+      "what": "Recall@5 before 1.0 after 0.5",
+      "missed_after": [
+        "m_014"
+      ]
+    },
+    {
+      "case_id": "rq_dev_35",
+      "what": "Recall@5 before 0.5 after 0.5",
+      "missed_after": [
+        "m_046",
+        "m_065"
+      ]
+    },
+    {
+      "case_id": "rq_dev_51",
+      "what": "Recall@5 before 1.0 after 0.0",
+      "missed_after": [
+        "m_001",
+        "m_002",
+        "m_003"
+      ]
+    }
+  ]
+}
