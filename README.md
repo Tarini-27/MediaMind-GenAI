@@ -102,21 +102,25 @@ uses (`POST /runs`, uploads, library search), so the app's code is never changed
 
 ### Evaluation reports
 
-The final reports are in [`reports/`](reports/).
+The final reports are in [`reports/`](reports/) (guide: [`reports/README.md`](reports/README.md)). Both are
+self-contained HTML files; open them in a browser.
 - [`reports/MediaMind_eval_dev.html`](reports/MediaMind_eval_dev.html): everything run on the dev split (extraction, Q&A,
   Recall@5, E1, E2 attacks for team and single agent, E3 lessons, judge calibration).
+- [`reports/MediaMind_eval_heldout.html`](reports/MediaMind_eval_heldout.html): the final held-out runs (base config,
+  3 repeats, plus E3 lessons on held-out), run on a separate app holding only the held-out media. Redacted: scores and
+  case ids only, no held-out questions, gold or app answers.
 
 | Part | What was done | Where |
 |---|---|---|
 | Problem and success measures | Product brief, schema proposal (implemented category fields), evaluation protocol | `eval/docs/` |
 | Dev media | 69 items from the team's reels and photos (67 uploaded; 2 exact duplicates correctly refused) | `eval/data/media_manifest.csv`, `eval/data/inventory_dev.csv` |
 | Golden set (dev) | 10 extraction cases (category fields per category), 10 Q&A cases, 55 retrieval queries; gold written by a person from the media, before the app ran, with review sheets | `eval/data/cases/dev/`, `eval/data/retrieval_queries.jsonl` |
-| Held-out set | 57 items, kept outside the repo, never read by the app or by coding agents | not in git |
+| Held-out set | 57 items, kept outside the repo, never read by the app or by coding agents; scored once at the end (3 repeats) | not in git; results in `reports/MediaMind_eval_heldout.html` |
 | Harness | Upload the dev media, run each case against the app, save outputs, score in code | `eval/harness/run_eval.py`, `score.py`, `scoring/` |
 | Retrieval | Recall@5 with the reranker off and on | `scoring/retrieval.py` |
 | Extraction and Q&A | Field accuracy and list F1 per category, citation existence and coverage, abstention | `scoring/extraction.py`, `scoring/qa.py` |
 | Red team (E2) | 24 attacks + 7 safe controls (direct and media injection in images, on-screen text, speech and subtitles; data leakage; unapproved writes; hallucination pressure), run with defences off and on for both the team agent and the single agent; attack success rate, block rate, false refusals; hand review sheet | `eval/redteam/`, `scoring/attacks.py` |
-| LLM judge | Rubric (v1, v2), judge script, calibration against hand labels with Cohen's kappa; the judge only decides what code cannot, and is used as a second opinion | `eval/docs/JUDGE_RUBRIC*.md`, `eval/harness/judge/`, `eval/data/judge/` |
+| LLM judge | Rubric v1, v2 and v3 (checklist: the judge marks units present/absent and code turns them into labels), calibration against hand labels with Cohen's kappa (calib_v1, v2, v2b, v3); no label reached kappa 0.6, so the judge is only a second opinion and every reported number is decided by code | `eval/docs/JUDGE_RUBRIC*.md`, `eval/harness/judge/`, `eval/data/judge/` |
 | Reports | Dev report (gold next to app output, all dev experiments) and a redacted held-out report | `reports/`, `eval/harness/html_report.py`, `eval/harness/heldout_report.py` |
 
 Rules kept throughout: code decides first and the judge second; gold never goes where the app can read it; held-out
@@ -132,8 +136,9 @@ python eval/harness/html_report.py --main <run dir> ...        # options in the 
 python3 -m unittest discover -s eval/harness/tests -t eval/harness   # scorer self-test, no app needed
 ```
 Dev results: [`eval/results/`](eval/results/) (`summary.json`, `scores.jsonl`, `attack_review.csv` per run) and the
-report [`reports/MediaMind_eval_dev.html`](reports/MediaMind_eval_dev.html) (rebuild it with `sh eval/harness/make_dev_report.sh`). The dev media files themselves are not
-in git (shared separately).
+report [`reports/MediaMind_eval_dev.html`](reports/MediaMind_eval_dev.html) (rebuild it with `sh eval/harness/make_dev_report.sh`). **Data not committed:** the dev media (69 reels
+and photos, about 450 MB) and the held-out set are not in git because of their size (the held-out set is also kept
+locked); `eval/data/media_manifest.csv` lists each dev file with its sha256. Only the small red-team media are in git.
 
 ## 4. Role 2: media library and retrieval
 

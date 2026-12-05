@@ -358,20 +358,47 @@ def sec_e3(e3_runs, gold, notes):
 
 
 def sec_judge(judge_files):
-    rows = []
+    """Judge calibration: Cohen's kappa against Soumya's hand labels (v2/v2b dict format and v3 list format)."""
+    rows, skipped = [], []
     for name, path in judge_files.items():
         k = json.loads(Path(path).read_text())
+        if isinstance(k, list):   # calib_v3: one row per judge model and rule pair
+            for v in k:
+                if not v.get("n_c"):
+                    skipped.append(f'{v.get("model")} ({v.get("c_rule")}/{v.get("f_rule")}: {v.get("errors")} errors, no labels)')
+                    continue
+                cfg = f'{name} · {v["model"]} · correctness {v["c_rule"]}, faithful {v["f_rule"]}'
+                for lab, kap, n, agree, extra in (("correctness", v.get("corr_kappa"), v.get("n_c"), v.get("corr_agree"),
+                                                   f' · pass/fail {v.get("corr_pass_fail")}'),
+                                                  ("faithful", v.get("faith_kappa"), v.get("n_f"), v.get("faith_agree"),
+                                                   f' · AC1 {v.get("faith_ac1")}')):
+                    rows.append(f"<tr><td>{E(cfg)}</td><td>{E(lab)}</td><td>{n}</td><td>{E(str(agree))}</td>"
+                                f"<td>{badge(kap, 'ok' if (kap or 0) >= 0.6 else 'bad')}{E(extra)}</td><td></td></tr>")
+            continue
         for lab, v in (k.get("labels") or {}).items():
             extra = f" · pass/fail {v['kappa_pass_fail']}" if v.get("kappa_pass_fail") is not None else ""
             ok = (v.get("kappa") or 0) >= 0.6
             rows.append(f"<tr><td>{E(name)}</td><td>{E(lab)}</td><td>{v.get('n')}</td><td>{fmt(v.get('agreement'))}</td>"
                         f"<td>{badge(v.get('kappa'), 'ok' if ok else 'bad')}{E(extra)}</td><td>{E(str(v.get('band')))}</td></tr>")
+    skip = (f"<p class='note'>Calibration runs that produced no labels (not used): {E('; '.join(dict.fromkeys(skipped)))}.</p>"
+            if skipped else "")
     return ('<section id="judge"><h2>Judge calibration</h2><table><tr><th>Set</th><th>Label</th><th>n</th><th>Agreement</th>'
-            '<th>Cohen\'s kappa</th><th>Band</th></tr>' + "".join(rows) + '</table><p class="note">Judge: '
-            'meta-llama/llama-3.3-70b-instruct (a different family from the agents). Human labels by Soumya, made before '
-            'seeing the judge. The bar to use the judge for a label is kappa ≥ 0.6; no label reached it, so every '
-            'number in this report is decided by code, and text answers are shown as "waiting for judge". calib_v2b '
-            '(rubric v2) was tuned on the same 20 items as calib_v2, so it needs a fresh set to confirm.</p></section>')
+            '<th>Cohen\'s kappa</th><th>Band</th></tr>' + "".join(rows) + '</table>' + skip +
+            '<p class="note"><b>Why the judge does not count:</b> the judge (meta-llama/llama-3.3-70b-instruct, a different '
+            'family from the agents) was calibrated against Soumya\'s hand labels, made before seeing the judge, on 20 dev '
+            'outputs. The bar to use it for a label is Cohen\'s kappa ≥ 0.6. Its best result (judge v3, lenient rules) is '
+            'correctness 0.47 and faithfulness 0.35 (up from 0.30 and 0.27 with rubric v2), both below the bar. So the judge '
+            'is only an uncalibrated second opinion: every pass reported here is decided by code (numbers, abstention, '
+            'citations), and list, short-text and summary answers are shown as "waiting for judge". Rubrics v2 and v3 were '
+            'tuned on the same 20 calibration items, so a fresh labelled set would be needed to confirm any judge.</p>'
+            '<p class="note"><b>Why it stays below the bar:</b> (1) The human labels are not consistent enough for any fixed '
+            'rule: a careful hand check of every item against the rubric reaches only 13/20 agreement with them (kappa 0.42; '
+            '0.32 with the lenient rule). The same gap was labelled differently on different items, for example a missing '
+            'number counted as correct on two summaries and as partial on two others. (2) Faithful labels are 18 of 19 "yes", '
+            'so kappa swings on a single item; AC1, which handles that imbalance, is 0.80 for v3. (3) The judge still reads '
+            'extra details that the media text does not mention as contradictions (all three faithful misses: jc2b_06, 12, '
+            '15). (4) Only Llama 3.3 70B could be run: Claude Sonnet 4.5 returned "not found" and Qwen3 was unavailable on '
+            'OpenRouter, so no stronger judge was tried. Judge work was then stopped (Soumya, 6 Dec).</p></section>')
 
 
 def sec_retrieval(main, gold):

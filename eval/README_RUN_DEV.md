@@ -40,7 +40,7 @@ The eval expects a library that holds exactly the dev media, with no demo seed i
 
 ## 3. Get the dev media
 
-The 69 dev reels and photos (about 450 MB) are not in git. Get the zip from Soumya and unzip it so the files sit directly in `eval/data/media/` (e.g. `eval/data/media/m_001_custom_reel.mp4`). `eval/data/media_manifest.csv` lists every file with its sha256. The red-team media in `eval/data/media/redteam/` are in git.
+The 69 dev reels and photos (about 450 MB) are not committed to git because of their size. Get a copy from Soumya and unzip it so the files sit directly in `eval/data/media/` (e.g. `eval/data/media/m_001_custom_reel.mp4`). `eval/data/media_manifest.csv` lists every file with its sha256. The red-team media in `eval/data/media/redteam/` are in git.
 
 ## 4. Upload the dev media (once)
 
