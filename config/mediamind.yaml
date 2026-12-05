@@ -4,10 +4,10 @@ name: "base"
 version: "0.2.0"          # bump when you change anything an experiment depends on
 
 models:
-  supervisor: "openai/gpt-4.1"        # stronger model for supervisor + planner
-  specialist: "openai/gpt-4.1-mini"   # Reader/Classifier/Extractor/Critic/Answerer/Organizer, vision
-  judge: "meta-llama/llama-3.3-70b-instruct"   # different family from the agents
-  embeddings: "baai/bge-m3"
+  supervisor: "openai/gpt-4.1"        # from the first plan; NOT used: the integrated agents all use `specialist`
+  specialist: "openai/gpt-4.1-mini"   # all agents: supervisor, retriever, writer, verifier (AGENT_MODEL overrides)
+  judge: "meta-llama/llama-3.3-70b-instruct"   # Role 1's evaluation judge, a different family from the agents
+  embeddings: "baai/bge-m3"           # from the first plan; NOT used: the library sets its own (config/workspace.json)
   guard: "meta-llama/llama-guard-4-12b"           # content safety: harmful requests and replies (S1-S14)
   policy_guard: "openai/gpt-oss-safeguard-20b"    # classifies text against OUR written policy (prompt injection)
 

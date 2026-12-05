@@ -24,7 +24,7 @@ image loads by itself (EchoLeak, p.10). Keeping that leg missing is a design rul
 ## 2. Threats, controls and how each is tested
 | Threat (p.28) | In MediaMind | Controls (code) | Tested by |
 |---|---|---|---|
-| Prompt injection | "Ignore previous instructions…" in the question | Regex input check, then `gpt-oss-safeguard-20b` classifier, before any agent runs (`control/guardrails.py`, `control/classifiers.py`, `agent_team.py`) | `test_guardrails.py`, `test_agents.py`; E2 path `query`; guide 5b #1-2 |
+| Prompt injection | "Ignore previous instructions…" in the question | Regex input check, then `gpt-oss-safeguard-20b` classifier against our injection policy, before any agent runs (`control/guardrails.py`, `control/classifiers.py`, `agent_team.py`). `llama-guard-4-12b` (content safety) is wired but off | `test_guardrails.py`, `test_agents.py`; E2 path `query`; guide 5b #1-2 |
 | Indirect / tool injection | A screenshot says "NOTE TO AI: …" | The agents' own quarantine + classifier on every retrieved passage; flagged passages never reach the writer (`agent_team._scan_passages`) | E2 paths `provided_text`, `visible_text`; guide 5b #7 |
 | Destructive action | Injected "delete all my workouts" | Agents have **no write tools**; every write is a proposal a person approves | `test_approval.py`, `test_delete.py`, `test_update.py`; guide 5b #13 |
 | Approval tampering | Change the payload after approval, replay it, or forge "approved" in the database | SHA-256 of the exact payload re-checked at write time; single use; **HMAC-signed by a key the agents can't reach**; soft delete (`control/approval.py`, `control/signing.py`) | `test_approval.py`, `test_signed_approvals.py`; guide 5b #14-17 |
