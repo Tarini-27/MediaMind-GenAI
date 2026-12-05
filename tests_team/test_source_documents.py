@@ -61,7 +61,7 @@ def test_model_document_persists_and_reads_do_not_call_provider(prepared):
         WholeSource.model_validate(result)
         assert result['summary']=='A rice and milk recipe.'
         assert len(result['ingredients'])==2
-        assert result['steps']==model_payload()['steps']
+        assert result['steps']==[{'text':'Add 1 cup rice.','evidence_ids':['recipe:1']},*model_payload()['steps']]
         assert [p['seconds'] for p in result['passages']]==[1,2,3]
         for field in ('ingredients','steps','key_points'):
             for item in result[field]:

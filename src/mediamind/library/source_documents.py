@@ -35,6 +35,9 @@ states that ingredient or action, not a related frame. For steps and key_points 
 evidence_ids ONLY, selecting records with actual instructions/facts. Code will copy
 the selected records' original text verbatim; do not write or paraphrase step text.
 Select all meaningful preparation actions in source order, not just ingredients.
+For steps select speech or readable instruction text with explicit preparation actions.
+Do not select standalone ingredient labels, nutrition claims, commentary or visual-only captions.
+preparation_list is assembled from these selected source steps in code; use null for its value instead of paraphrasing instructions.
 Prefer speech instructions over redundant single-word subtitles and visual guesses.
 Keep repeated distinct actions. Do not describe a visual guess as spoken fact.
 List each ingredient once, even if it is added in several stages. Do not list a cooked
@@ -140,6 +143,17 @@ def validated(payload, rows, defenses=True):
                 result['warnings'].append('Unidentified or uncertain substances were excluded; this ingredient list may be incomplete.')
                 continue
             supporting = [pid for pid in ids if any(contains(t,name) and (not qty or contains(t,qty)) for t in supporting_text(byid[pid]))]
+            # Models sometimes append a parenthetical flavor/brand/alternative
+            # that is not a contiguous source quote. Keep only the literal name
+            # before that suffix, and only when the same cited evidence supports
+            # it and its quantity. Never guess synonyms or repair an absent name.
+            suffix=re.fullmatch(r'([^()\n]+?)\s*\([^()]*\)\s*',name)
+            if not supporting and suffix:
+                base=suffix.group(1).strip()
+                supporting=[pid for pid in ids if any(contains(t,base) and (not qty or contains(t,qty)) for t in supporting_text(byid[pid]))]
+                if supporting:
+                    name=base
+                    result['warnings'].append('Unsupported parenthetical ingredient details were omitted; the exact source-supported name was retained.')
             reliable=[pid for pid in supporting if byid[pid]['kind']!='visual' or not UNCERTAIN_INGREDIENT.search(byid[pid]['text'])]
             if supporting and not reliable:
                 result['warnings'].append('A visually guessed ingredient identity was excluded; check the original source.')
@@ -169,6 +183,78 @@ def validated(payload, rows, defenses=True):
     return result
 
 
+
+# Category preparation is derived from source evidence, never generated prose.
+# The English check rejects labels/nutrition lines; supplied translations are
+# checked too. Model-selected non-Latin speech is retained when no English
+# translation exists, rather than making the app English-only.
+_RECIPE_ACTION=re.compile(r"^(?:(?:and|then|now|next|first|finally|gently|slowly|carefully|just)\s+)*(?:(?:do not|don't|never)\s+)?(?:add|mix|blend|pour|stir|cook|bake|roast|toast|fry|heat|boil|chop|slice|dice|peel|wash|rinse|soak|drain|melt|whisk|knead|fold|season|marinate|serve|top|garnish|refrigerate|chill|leave|keep|put|place|cover|close|open|shake|combine|transfer|set|cool|rest|steam|simmer|saute|sauté|spread|cut|measure|strain|grind|crush|beat|sprinkle|dip)\b",re.I)
+
+
+def recipe_category_fields(schema, values, checked, rows):
+    """Merge validated ingredients and selected instruction quotes into flat fields."""
+    from mediamind.library.category_schemas import grounded_values
+    fields,warnings=grounded_values(schema,values,rows)
+    definitions={f['name']:f for f in schema['fields']}
+    byid={row['id']:row for row in rows if not INJECTION.search(row['text'])}
+    def merge(name,candidates):
+        if definitions.get(name,{}).get('type')!='text_list':return
+        ordered=sorted(candidates,key=lambda item:min((byid[pid]['start'],pid) for pid in item['evidence_ids']))
+        merged=[];ids=[];seen=set()
+        for item in ordered:
+            if norm(item['text']) in seen:continue
+            seen.add(norm(item['text']));merged.append(item['text']);ids.extend(item['evidence_ids'])
+        if not merged:fields.pop(name,None);return
+        supported,_=grounded_values({'fields':[definitions[name]]},{name:{'value':merged,'evidence_ids':list(dict.fromkeys(ids))[:30]}},rows)
+        if name in supported:fields[name]=supported[name]
+    direct=fields.get('ingredients_list',{})
+    ingredients=[{'text':v,'evidence_ids':[pid for pid in direct.get('evidence_ids',[]) if any(contains(t,v) for t in supporting_text(byid[pid]))]}
+                 for v in direct.get('value',[])]
+    ingredients.extend({'text':item['name'],'evidence_ids':item['evidence_ids']} for item in checked['ingredients'])
+    merge('ingredients_list',[i for i in ingredients if i['evidence_ids']])
+    direct=fields.get('preparation_list',{})
+    candidates=[{'text':v,'evidence_ids':direct.get('evidence_ids',[])} for v in direct.get('value',[])]+checked['steps']
+    # A model can select a visual action while overlooking its spoken instruction.
+    # Recover explicit source instructions directly, without generating/paraphrasing
+    # text or weakening the grounding of model-supplied category values.
+    engagement=re.compile(r'\b(?:like and subscribe|subscribe|leave (?:a |your )?(?:like|comment|review)|follow (?:me|us)|share this video)\b',re.I)
+    def explicit_instruction(text):
+        return bool(_RECIPE_ACTION.search(text.strip()) and not text.rstrip().endswith('?') and not engagement.search(text))
+    for row in rows:
+        if row['id'] not in byid or row['kind'] not in ('speech','ocr','provided_text'):continue
+        if row['kind']=='ocr' and len(row['text'].split())<2:continue
+        if any(explicit_instruction(t) for t in supporting_text(row)):
+            candidates.append({'text':row['text'],'evidence_ids':[row['id']]})
+    preparation=[];discarded=0
+    for point in candidates:
+        ids=[]
+        for pid in point['evidence_ids']:
+            row=byid.get(pid)
+            if not row or row['kind'] not in ('speech','ocr','provided_text'):continue
+            if row['kind']=='ocr' and len(row['text'].split())<2:continue
+            if not any(contains(t,point['text']) for t in supporting_text(row)):continue
+            texts=[point['text']]+supporting_text(row)[1:]
+            explicit=any(explicit_instruction(t) for t in texts)
+            untranslated=not re.search(r'[A-Za-z]',point['text']) and any(ord(c)>255 and c.isalpha() for c in point['text'])
+            if explicit or untranslated:ids.append(pid)
+        if ids:preparation.append({'text':point['text'],'evidence_ids':ids})
+        else:discarded+=1
+    merge('preparation_list',preparation)
+    if discarded:warnings.append(f'Omitted {discarded} non-instruction or unsupported preparation candidate(s); selected source instructions were retained.')
+    # A required field may have been recovered from the validated recipe parts.
+    warnings=[w for w in warnings if not any(w=='Required category field '+name+' is not supported by the source.' for name in fields)]
+    return fields,list(dict.fromkeys(warnings))
+
+
+def recipe_steps(fields, rows):
+    """Project the preparation list into the existing per-step citation contract."""
+    byid={r['id']:r for r in rows}
+    preparation=fields.get('preparation_list',{})
+    return [{'text':text,'evidence_ids':[pid for pid in preparation['evidence_ids']
+             if any(contains(t,text) for t in supporting_text(byid[pid]))]}
+            for text in preparation.get('value',[])]
+
+
 def load(lib, sid, version, rows=None, defenses=True):
     tables(lib)
     with lib.db() as db:
@@ -179,9 +265,15 @@ def load(lib, sid, version, rows=None, defenses=True):
     from mediamind.library.category_schemas import grounded_values,fingerprint
     schema=lib.category_schema(lib.entry(sid)['category'])
     values=payload.get('category_fields',{}) if payload.get('category_schema_version')==fingerprint(schema) else {}
-    result['category_fields'],warnings=grounded_values(schema,values,rows)
+    if payload.get('is_recipe') and payload.get('category_schema_version')==fingerprint(schema) and lib.entry(sid)['category'].casefold() in ('food','recipe','recipes'):
+        result['category_fields'],warnings=recipe_category_fields(schema,values,result,rows)
+        if any(f['name']=='preparation_list' and f['type']=='text_list' for f in schema['fields']):
+            result['steps']=recipe_steps(result['category_fields'],rows)
+    else:result['category_fields'],warnings=grounded_values(schema,values,rows)
     result['category_schema']=schema
     result['warnings'].extend(warnings)
+    result['warnings'].extend(w for w in payload.get('category_field_warnings',[]) if isinstance(w,str) and len(w)<300 and not INJECTION.search(w))
+    result['warnings']=list(dict.fromkeys(result['warnings']))
     if 'category_fields' not in payload or payload.get('category_schema_version')!=fingerprint(schema):
         result['warnings'].append('Category fields are not extracted yet; prepare this source again to populate them.')
     return result
@@ -244,13 +336,13 @@ def resolve_aliases(payload, aliases):
 
 def build(lib, sid, key='', force=False):
     """One extraction per source version; bounded model failure uses extractive fallback."""
-    from mediamind.library.category_schemas import extraction_model,fingerprint,grounded_values
+    from mediamind.library.category_schemas import extraction_model,fingerprint,grounded_values,VALIDATION_VERSION
     schema=lib.category_schema(lib.entry(sid)['category']);schema_version=fingerprint(schema)
     Model=extraction_model(Extraction,schema)
     tables(lib); version = lib.version(sid)
     with lib.db() as db:
         old = db.execute('SELECT * FROM source_documents WHERE source_id=? AND source_version=?',(sid,version)).fetchone()
-    if old and not force and (old['method']=='model' or not key) and json.loads(old['payload']).get('category_schema_version')==schema_version:
+    if old and not force and (old['method']=='model' or not key) and json.loads(old['payload']).get('category_schema_version')==schema_version and json.loads(old['payload']).get('category_validation_version')==VALIDATION_VERSION:
         current=validated(json.loads(old['payload']),records(lib,sid))
         refresh_title(lib,sid,current['title'])
         return {'method':old['method'],'cached':True}
@@ -290,7 +382,12 @@ def build(lib, sid, key='', force=False):
             checked = validated(extracted,rows)
             payload = {**checked,'title_evidence_ids':extracted['title_evidence_ids'],
                        'summary_evidence_ids':extracted['summary_evidence_ids'], 'is_recipe':extracted['is_recipe']}
-            payload['category_fields'],field_warnings=grounded_values(schema,extracted['category_fields'],rows)
+            if extracted['is_recipe'] and lib.entry(sid)['category'].casefold() in ('food','recipe','recipes'):
+                payload['category_fields'],field_warnings=recipe_category_fields(schema,extracted['category_fields'],checked,rows)
+                if any(f['name']=='preparation_list' and f['type']=='text_list' for f in schema['fields']):
+                    payload['steps']=recipe_steps(payload['category_fields'],rows)
+            else:payload['category_fields'],field_warnings=grounded_values(schema,extracted['category_fields'],rows)
+            payload['category_field_warnings']=field_warnings
             payload['warnings'].extend(field_warnings)
             method = 'model'
         except (ValueError,OSError,KeyError,TypeError):
@@ -301,6 +398,7 @@ def build(lib, sid, key='', force=False):
         finally:
             client.key = ''
     payload['category_schema_version']=schema_version
+    payload['category_validation_version']=VALIDATION_VERSION
     # Bind to the exact evidence version, and never save a result against changed evidence.
     if lib.version(sid)!=version:
         raise ValueError('Source evidence changed during document extraction; retry.')

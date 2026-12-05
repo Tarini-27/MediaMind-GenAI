@@ -87,9 +87,9 @@ def test_grounding_rejects_wrong_types_foreign_ids_hallucinations_and_extra_fiel
             'places':{'value':['Kyoto','Tokyo'],'evidence_ids':['travel:1']},
             'unexpected':{'value':'Kyoto','evidence_ids':['travel:1']}}
     checked,warnings=grounded_values(schema,values,records(prepared,'travel'))
-    assert checked=={} and warnings
+    assert checked=={'places':{'value':['Kyoto'],'evidence_ids':['travel:1']}} and warnings
     values['place']={'value':'Kyoto','evidence_ids':['recipe:1']}
-    assert grounded_values(schema,values,records(prepared,'travel'))[0]=={}
+    assert 'place' not in grounded_values(schema,values,records(prepared,'travel'))[0]
     values['place']={'value':'Kyoto','evidence_ids':['travel:1']}
     assert grounded_values(schema,values,records(prepared,'travel'))[0]['place']['value']=='Kyoto'
 

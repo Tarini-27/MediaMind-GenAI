@@ -57,40 +57,50 @@ def extraction_model(base, schema):
     return create_model('CategoryExtraction', __base__=base, category_fields=(values, ...))
 
 
+VALIDATION_VERSION = 'grounded-items-v2'
+
+
 def grounded_values(schema, values, rows):
-    """Reject unknown fields/types and any value absent from its cited source text."""
+    """Keep independently supported items; public fields still share evidence IDs."""
     from mediamind.library.source_documents import contains, supporting_text
     from mediamind.security.policy import INJECTION
     byid = {r['id']:r for r in rows if not INJECTION.search(r['text'])}
     result = {}; warnings = []
     for f in schema['fields']:
-        item = values.get(f['name'], {}) if isinstance(values,dict) else {}
-        value = item.get('value') if isinstance(item,dict) else None
-        ids = item.get('evidence_ids',[]) if isinstance(item,dict) else []
-        kind = f['type']
-        valid = ((kind=='text' and type(value) is str and 0<len(value)<=3000) or
-                 (kind=='number' and type(value) in (int,float) and math.isfinite(value)) or
-                 (kind=='integer' and type(value) is int) or
-                 (kind=='boolean' and type(value) is bool) or
-                 (kind=='text_list' and type(value) is list and 0<len(value)<=100 and
-                  all(type(v) is str and 0<len(v)<=3000 for v in value)))
-        valid = valid and isinstance(ids,list) and 0<len(ids)<=30 and all(isinstance(i,str) and i in byid for i in ids)
-        if valid:
-            parts = value if kind=='text_list' else [value]
-            for part in parts:
-                text = str(part).lower() if type(part) is bool else str(part)
-                texts=[t for pid in ids for t in supporting_text(byid[pid])]
-                if kind in ('number','integer'):
-                    # Compare complete numeric tokens: 2.0 may quote 2, but 2
-                    # must not be accepted from 2.5, 20 or 2,000.
-                    pattern=r'(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+|\.\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.]|,\d)'
-                    supported=any(Decimal(m.group().replace(',',''))==Decimal(str(part))
-                                  for source in texts for m in re.finditer(pattern,source))
-                else:supported=any(contains(t,text) for t in texts)
-                if INJECTION.search(text) or not supported:
-                    valid = False; break
-        if valid:
-            result[f['name']] = {'value':value,'evidence_ids':list(dict.fromkeys(ids))}
-        elif f['required']:
-            warnings.append('Required category field '+f['name']+' is not supported by the source.')
-    return result, warnings
+        name=f['name'];kind=f['type']
+        entry=values.get(name,{}) if isinstance(values,dict) else {}
+        value=entry.get('value') if isinstance(entry,dict) else None
+        ids=entry.get('evidence_ids',[]) if isinstance(entry,dict) else []
+        # Fail closed on malformed, unknown and cross-source references. A list
+        # item is never grounded against unrelated evidence elsewhere in a source.
+        valid_ids=isinstance(ids,list) and 0<len(ids)<=30 and all(isinstance(pid,str) and pid in byid for pid in ids)
+        ids=list(dict.fromkeys(ids)) if valid_ids else []
+        def matches(part):
+            if type(part) is str:
+                if not part.strip() or len(part)>3000 or INJECTION.search(part):return []
+            if kind in ('number','integer'):
+                pattern=r'(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+|\.\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.]|,\d)'
+                return [pid for pid in ids if any(Decimal(m.group().replace(',',''))==Decimal(str(part))
+                    for text in supporting_text(byid[pid]) for m in re.finditer(pattern,text))]
+            text=str(part).lower() if type(part) is bool else part
+            return [pid for pid in ids if any(contains(t,text) for t in supporting_text(byid[pid]))]
+        if kind=='text_list':
+            if isinstance(value,list) and 0<len(value)<=100 and ids:
+                kept=[];support=[];seen=set();rejected=0
+                for part in value:
+                    hits=matches(part) if type(part) is str else []
+                    if not hits:rejected+=1;continue
+                    signature=' '.join(part.casefold().split())
+                    if signature not in seen:kept.append(part);seen.add(signature)
+                    support.extend(hits)
+                if kept:result[name]={'value':kept,'evidence_ids':list(dict.fromkeys(support))}
+                if rejected:warnings.append(f'Omitted {rejected} unsupported item(s) from {name}; independently supported items were retained.')
+        else:
+            valid=((kind=='text' and type(value) is str) or
+                   (kind=='number' and type(value) in (int,float) and (type(value) is int or math.isfinite(value))) or
+                   (kind=='integer' and type(value) is int) or (kind=='boolean' and type(value) is bool))
+            hits=matches(value) if valid and ids else []
+            if hits:result[name]={'value':value,'evidence_ids':hits}
+        if f['required'] and name not in result:
+            warnings.append('Required category field '+name+' is not supported by the source.')
+    return result,warnings
